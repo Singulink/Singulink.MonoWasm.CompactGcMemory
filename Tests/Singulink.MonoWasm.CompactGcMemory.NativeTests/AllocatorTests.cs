@@ -65,6 +65,19 @@ public partial class AllocatorTests
 
     [TestMethod]
     [DynamicData(nameof(Versions))]
+    public void CountsEachPassedThroughAllocationOnce(string version)
+    {
+        foreach (bool threads in new[] { false, true })
+        {
+            var emscripten = Emscripten.Get(version);
+            var (exitCode, output) = emscripten.RunProgram(emscripten.Compile("counts.c", threads, checkedMode: false));
+            exitCode.ShouldBe(0, output);
+            output.ShouldContain("PASS");
+        }
+    }
+
+    [TestMethod]
+    [DynamicData(nameof(Versions))]
     public void GuardsStopTheAppOnBadFrees(string version)
     {
         var emscripten = Emscripten.Get(version);
@@ -106,8 +119,8 @@ public partial class AllocatorTests
         var emscripten = Emscripten.Get(version);
         string program = emscripten.Compile("fragmentation.c", threads: false, checkedMode: false);
 
-        var posix = Steps(emscripten.RunProgram(program, "posix", "worst", "128"));
-        var pages = Steps(emscripten.RunProgram(program, "pages", "worst", "128"));
+        var posix = Steps(emscripten.RunProgram(program, "posix", "oneperslab", "128"));
+        var pages = Steps(emscripten.RunProgram(program, "pages", "oneperslab", "128"));
 
         // 128 MB of blocks: Mono's own allocation grows the heap by about twice that, the allocator's by about that, plus one alignment gap of
         // under 16 KB per slab of 16 pages (about 6%, which the C library keeps for smaller allocations).
@@ -136,15 +149,16 @@ public partial class AllocatorTests
             ["pages64"] = emscripten.Compile("fragmentation.c", threads: false, checkedMode: false, "-DCGM_SLAB_PAGES=64"),
         };
 
-        foreach (string scenario in new[] { "worst", "app" })
+        // Native allocations of half the peak after it, and for the worst case also of the whole peak and one and a half times it: past the peak, the package costs more.
+        foreach (var (scenario, native) in new[] { ("oneperslab", "50"), ("oneperslab", "100"), ("oneperslab", "150"), ("everyother", "50"), ("app", "50") })
         {
             long posixPeak = 0;
 
             foreach (var (name, program) in programs)
             {
-                var steps = Steps(emscripten.RunProgram(program, name == "posix" ? "posix" : "pages", scenario, "256"));
-                System.Console.WriteLine($"FRAGMENTATION {version} {scenario} {name}: " + string.Join(", ", steps.Select(s => $"{s.Key} +{s.Value / 1024} MB")) +
-                    $", total {steps.Values.Sum() / 1024} MB");
+                var steps = Steps(emscripten.RunProgram(program, name == "posix" ? "posix" : "pages", scenario, "256", native));
+                System.Console.WriteLine($"FRAGMENTATION {version} {scenario} native {native}% {name}: " +
+                    string.Join(", ", steps.Select(s => $"{s.Key} +{s.Value / 1024} MB")) + $", total {steps.Values.Sum() / 1024} MB");
 
                 // Whatever the slab size, a peak of blocks costs well under Mono's own, and a second peak nothing more.
                 if (name == "posix")

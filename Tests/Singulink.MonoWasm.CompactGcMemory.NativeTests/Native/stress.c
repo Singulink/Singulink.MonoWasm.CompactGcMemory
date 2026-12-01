@@ -268,12 +268,21 @@ main (int argc, char **argv)
 	ops = a.ops;
 #endif
 	check_table ();
-	uint32_t s [18];
-	singulink_compact_gc_memory_stats (s, 18);
-	printf ("threads %d, ops %lld, checked %u: served %u allocations and %u frees, passed %u and %u, slabs acquired %u, released %u, peak %u, "
-		"left %u (%u empty), pages in use %u (peak %u), zeroed %u, length mismatches %u, accounted %lld (expected %lld)\n",
-		threads, ops, s [1], s [9], s [10], s [11], s [12], s [13], s [14], s [6], s [4], s [5], s [7], s [8], s [15], s [16], accounted, drift);
-	if (s [0] != CGM_STATS_MAGIC || s [7] != 0 || s [9] != s [10] || s [11] != s [12] || accounted != drift || s [9] == 0 || s [16] == 0) {
+	int64_t s [CGM_STAT_COUNT];
+	if (singulink_compact_gc_memory_stats (s, CGM_STAT_COUNT) != CGM_STAT_COUNT) {
+		printf ("FAIL: the statistics are incomplete\n");
+		return 1;
+	}
+	printf ("threads %d, ops %lld, checked %lld: served %lld allocations and %lld frees, passed through %lld and %lld, slabs acquired %lld, "
+		"released %lld, peak %lld, left %lld (%lld empty), pages in use %lld (peak %lld), zeroed %lld, frees with another length %lld, "
+		"accounted %lld (expected %lld)\n",
+		threads, ops, s [CGM_STAT_CHECKED], s [CGM_STAT_SERVED_ALLOCATIONS], s [CGM_STAT_SERVED_FREES], s [CGM_STAT_PASSED_THROUGH_ALLOCATIONS],
+		s [CGM_STAT_PASSED_THROUGH_FREES], s [CGM_STAT_SLABS_ACQUIRED], s [CGM_STAT_SLABS_RELEASED], s [CGM_STAT_PEAK_SLAB_COUNT],
+		s [CGM_STAT_SLAB_COUNT], s [CGM_STAT_EMPTY_SLAB_COUNT], s [CGM_STAT_PAGES_IN_USE], s [CGM_STAT_PEAK_PAGES_IN_USE],
+		s [CGM_STAT_PAGES_ZEROED], s [CGM_STAT_FREES_WITH_OTHER_LENGTH], accounted, drift);
+	if (s [CGM_STAT_MAGIC] != CGM_STATS_MAGIC || s [CGM_STAT_PAGES_IN_USE] != 0 || s [CGM_STAT_SERVED_ALLOCATIONS] != s [CGM_STAT_SERVED_FREES] ||
+		s [CGM_STAT_PASSED_THROUGH_ALLOCATIONS] != s [CGM_STAT_PASSED_THROUGH_FREES] || accounted != drift || s [CGM_STAT_SERVED_ALLOCATIONS] == 0 ||
+		s [CGM_STAT_FREES_WITH_OTHER_LENGTH] == 0) {
 		printf ("FAIL: the counts at the end are wrong\n");
 		return 1;
 	}

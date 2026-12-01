@@ -48,7 +48,7 @@ internal static class Workload
         var statistics = CompactGcMemory.GetStatistics();
         Console.WriteLine($"APP {app} workload failures={failures}");
         Console.WriteLine($"APP {app} stats {statistics?.ToString() ?? "none"}");
-        Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"APP {app} heap_end_mb={(statistics?.HeapEnd ?? 0) / 1048576.0:F1} served={statistics?.ServedAllocations ?? 0}"));
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"APP {app} heap_end_mb={(statistics?.NativeHeapEnd ?? 0) / 1048576.0:F1} served={statistics?.ServedAllocations ?? 0}"));
         Console.WriteLine($"APP DONE {(failures == 0 && statistics is { ServedAllocations: > 0 } ? 0 : 1)}");
     }
 }

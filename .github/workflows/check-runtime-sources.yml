@@ -29,6 +29,8 @@ jobs:
     - name: Install the WebAssembly workload (for llvm-nm)
       working-directory: ${{ runner.temp }}
       run: dotnet workload install wasm-tools
-    - name: Check the new runtime releases
+    # Weekly: the releases that aren't in checkedVersions yet. On a push or a manual run: every release, so that a change to the check (or the
+    # platform it runs on) is compared with what was recorded.
+    - name: Check the runtime releases
       shell: pwsh
-      run: ./eng/check-runtime-sources.ps1
+      run: ./eng/check-runtime-sources.ps1 ${{ github.event_name != 'schedule' && '-All' || '' }}

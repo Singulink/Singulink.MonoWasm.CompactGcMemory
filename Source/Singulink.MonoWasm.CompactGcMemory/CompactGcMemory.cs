@@ -18,8 +18,7 @@ public static class CompactGcMemory
     // libraries of NativeFileReference items after their files.
     private const string LibraryName = "singulink_compact_gc_memory";
 
-    private const uint StatisticsMagic = 0x43474D31; // "CGM1", the allocator's CGM_STATS_MAGIC
-    private const int StatisticsCount = 18;
+    private const long StatisticsMagic = 0x43474D32; // "CGM2", the allocator's CGM_STATS_MAGIC: the layout of CompactGcMemoryStatistics.StatisticsIndex
 
     /// <summary>
     /// Gets a value indicating whether the allocator is linked into the running app and serves the managed heap's memory.
@@ -36,24 +35,24 @@ public static class CompactGcMemory
     /// </summary>
     public static CompactGcMemoryStatistics? GetStatistics()
     {
-        uint[]? values = ReadStatistics();
+        long[]? values = ReadStatistics();
         return values == null ? null : new CompactGcMemoryStatistics(values);
     }
 
     // A method of its own: catching the exception that a missing native library throws stays out of the callers' frames.
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static uint[]? ReadStatistics()
+    private static long[]? ReadStatistics()
     {
         if (!IsBrowser())
             return null;
 
-        uint[] values = new uint[StatisticsCount];
+        long[] values = new long[(int)CompactGcMemoryStatistics.StatisticsIndex.Count];
 
         try
         {
             int count = NativeMethods.singulink_compact_gc_memory_stats(values, values.Length);
 
-            if (count < StatisticsCount || values[0] != StatisticsMagic)
+            if (count < values.Length || values[(int)CompactGcMemoryStatistics.StatisticsIndex.Magic] != StatisticsMagic)
                 return null;
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
@@ -70,7 +69,7 @@ public static class CompactGcMemory
     {
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
 #pragma warning disable SA1300, IDE1006 // The allocator's C name
-        public static extern int singulink_compact_gc_memory_stats([Out] uint[] values, int capacity);
+        public static extern int singulink_compact_gc_memory_stats([Out] long[] values, int capacity);
 #pragma warning restore SA1300, IDE1006
     }
 }

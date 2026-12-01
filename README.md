@@ -58,7 +58,7 @@ Console.WriteLine(CompactGcMemory.IsActive);         // True
 Console.WriteLine(CompactGcMemory.GetStatistics());  // 344.8 MB in use in 1380 slabs (0.2 MB free in slabs in use, 0 empty), peak 344.8 MB; ...
 ```
 
-To see the difference, compare the app's memory with and without the package (`MonoWasmCompactGcMemory=false`) at the same point of the app: in the browser's task manager, or in the app with `CompactGcMemoryStatistics.HeapEnd` (the end of the native heap, which the managed heap's blocks are part of) against `GC.GetGCMemoryInfo().HeapSizeBytes`. Without the package, the native heap grows by about twice the managed heap's blocks; with it, by about their size.
+To see the difference, compare the app's memory with and without the package (`MonoWasmCompactGcMemory=false`) at the same point of the app: in the browser's task manager, or in the app with `CompactGcMemoryStatistics.NativeHeapEnd` (the end of the native heap, which the managed heap's blocks are part of) against `GC.GetGCMemoryInfo().HeapSizeBytes`. Without the package, the native heap grows by about twice the managed heap's blocks; with it, by about their size.
 
 ## Results
 
@@ -76,20 +76,24 @@ In the Blazor and Uno Platform apps of the repository, run in headless Chrome on
 
 - **Size:** `dotnet.native.wasm` grows by about 3 KB.
 - **Build:** the app's native code is linked again in every configuration, Debug included; AOT-compiled apps and apps with other native code (such as Uno Platform's, with SkiaSharp) do it anyway.
-- **Speed:** no difference that the measurements could tell apart from their spread, for allocation-heavy and collection-heavy benchmarks and start-up, interpreted and AOT, on .NET 10 and 11. See "Timing" in [HOW-IT-WORKS.md](https://github.com/Singulink/Singulink.MonoWasm.CompactGcMemory/blob/main/HOW-IT-WORKS.md#timing).
-- **Memory held in slabs:** a slab goes back to the C library only when all its blocks are free. Blocks that outlive a peak, scattered, keep their slabs: in the app-like heap above, 15 MB of surviving blocks held 194 slabs with 33 MB free in them, which only the managed heap could use again (and did, at the second peak). Native code (SkiaSharp, for example) can't use that memory until those slabs empty. Without the package, the gaps in front of the blocks cost ten times that at the first peak. Details in [HOW-IT-WORKS.md](https://github.com/Singulink/Singulink.MonoWasm.CompactGcMemory/blob/main/HOW-IT-WORKS.md#fragmentation).
+- **Speed:** no difference showed in allocation-heavy and collection-heavy benchmarks and start-up, interpreted and AOT, on .NET 10 and 11. They ran on a shared build server, so a difference under about 20% (interpreted) or 10% (AOT) wouldn't have shown. See "Timing" in [HOW-IT-WORKS.md](https://github.com/Singulink/Singulink.MonoWasm.CompactGcMemory/blob/main/HOW-IT-WORKS.md#timing).
+- **Memory held in slabs:** a slab of 16 blocks goes back to the C library only when all its blocks are free. Blocks that outlive a peak keep their slabs, and the free blocks in those slabs can only be used by the managed heap again, not by native code (SkiaSharp, for example). In the app-like heap above, 15 MB of surviving blocks held 33 MB free in their slabs; the gaps of Mono's own allocation cost ten times that at the peak.
+
+  **The bound:** in the worst case, one block in each slab survives, and up to 15/16 of the peak's blocks stay held. The package then costs *more* memory than Mono alone if native code, after that peak, allocates more than the managed peak itself: by up to that held memory. Measured with 256 MB of blocks: the same 511 MB when native code then allocated 256 MB, and 639 MB against 511 MB when it allocated 384 MB. If your app allocates large native buffers (images, surfaces) after a large managed peak, compare its memory with `MonoWasmCompactGcMemory=false` at that point. Details in [HOW-IT-WORKS.md](https://github.com/Singulink/Singulink.MonoWasm.CompactGcMemory/blob/main/HOW-IT-WORKS.md#fragmentation).
 
 ## Threads
 
 With threads (`WasmEnableThreads`) on .NET 10, the package applies, and was tested with 6 threads allocating and checking object graphs at once in headless Chrome.
 
-On .NET 11, the package doesn't apply to apps with threads unless the app sets `MonoWasmCompactGcMemory` to `true`. The runtime's own threaded runs failed in the package's tests without the package too (timers that never fire, a GC assertion, hangs), so no run could show that the package works there. The allocator is the same code, and its multithreaded tests pass with .NET 11's Emscripten.
+On .NET 11, the package doesn't apply to apps with threads, whatever `MonoWasmCompactGcMemory` is set to, and the build says so. The runtime's own threaded runs failed in the package's tests without the package too: in .NET 11.0.0, `Task.Delay` and `System.Threading.Timer` never fire with threads, and the stress runs hit a GC assertion or hung. So no run could show that the package works there. The allocator is the same code, and its multithreaded tests pass with .NET 11's Emscripten.
+
+A later version of the package can apply there once a .NET 11 runtime fires timers with threads and the package's threaded stress runs pass on it.
 
 ## Settings
 
 | Property | Default | Meaning |
 |---|---|---|
-| `MonoWasmCompactGcMemory` | `true` | `false` turns the package off. `true` set by the app also applies it with threads on .NET 11. |
+| `MonoWasmCompactGcMemory` | `true` | `false` turns the package off. |
 | `MonoWasmCompactGcMemoryChecked` | `false` | `true` links the checked allocator, which checks every page it hands out and stops the app on the first inconsistency, with a message. For an app's trial period, or to find out whether a problem comes from the package. |
 
 ## When It Doesn't Apply
@@ -101,17 +105,37 @@ In a WebAssembly app where the package doesn't apply, the build says why, once, 
 - the runtime pack isn't 10.0.\* or 11.0.\*;
 - threads on .NET 11 (see "Threads");
 - the WebAssembly build tools aren't installed;
-- `WasmBuildNative` is `false`.
+- `WasmBuildNative` is `false`;
+- `WasmAllowUndefinedSymbols` is `true` (the link must be able to fail; see "Limits").
 
 Projects that aren't WebAssembly apps (libraries, servers, other platforms of the same project) aren't affected, and the build says nothing.
 
 From .NET 12, WebAssembly apps run on CoreCLR, and the package stops applying to them. It's a solution for .NET 10 and 11 apps on Mono.
 
+## Runtime Versions
+
+The package applies to every runtime pack 10.0.\* and 11.0.\*, including servicing releases that come out after it. It relies on internals of the Mono runtime, which were identical in every release from 10.0.0 to 10.0.15 and in 11.0.0. A weekly check in the package's repository compares each new release with them ([MAINTAINING.md](https://github.com/Singulink/Singulink.MonoWasm.CompactGcMemory/blob/main/MAINTAINING.md#runtime-updates)); if one ever differs in a way that matters, a new version of the package will leave that release out, and its release notes will say so. Update the package when you update the runtime.
+
+So an app can use a new release before that check has compared it. In that window, what protects the app is that the build fails if a release stops defining one of the functions the package links under. A change in how the runtime uses those functions would not fail the build.
+
+To apply the package only to runtime versions your app has tested, add a target like this one to the app's project file (not `Directory.Build.targets`, which is imported too late), with the versions you tested:
+
+```xml
+<Target Name="KeepCompactGcMemoryToTestedRuntimes" AfterTargets="ResolveFrameworkReferences">
+  <PropertyGroup Condition="'@(ResolvedRuntimePack->AnyHaveMetadataValue('NuGetPackageVersion', '10.0.15'))' != 'true'">
+    <MonoWasmCompactGcMemory>false</MonoWasmCompactGcMemory>
+  </PropertyGroup>
+</Target>
+```
+
+With another runtime version, the build then says `not applied: MonoWasmCompactGcMemory is 'false'`.
+
 ## Limits
 
 - The heap's blocks are packed only as tightly as the app's objects die: see "Memory held in slabs" above.
 - Large objects (from about 8 KB) pass through unchanged. Those up to about 1 MB are aligned to 512 bytes, so their gap is under 512 bytes; those above it are aligned to 16 KB, so their gap is under 16 KB, less than 2% of their size.
-- The package relies on internals of the Mono runtime, which its repository checks for each runtime release ([MAINTAINING.md](https://github.com/Singulink/Singulink.MonoWasm.CompactGcMemory/blob/main/MAINTAINING.md#runtime-updates)). If a runtime stopped defining one of the functions the package links under, the app's build would fail rather than run without it.
+- The package relies on internals of the Mono runtime (see "Runtime Versions"). If a runtime stopped defining one of the functions the package links under, the app's build would fail with `undefined symbol: __real_mono_valloc` (or `__real_mono_valloc_aligned`, `__real_mono_vfree`) rather than run without it. The same error appears if a build step replaces `EmccExtraLDFlags` after the package added its flags. Another package that wraps the same functions fails the link with duplicate `__wrap_mono_valloc` symbols.
+- The guards that stop the app on a bad free (an address the allocator didn't hand out, or a page freed twice) only see the slabs the allocator holds; a second free after its slab went back to the C library passes through to the runtime, as without the package.
 
 ## Removing It
 

@@ -16,7 +16,9 @@ This file is for working on the package itself. For how the package works, see [
   - mock apps that import the package's build files from the extracted package (`TargetsTests`), as NuGet would;
   - real WebAssembly apps (`TestApp/`) that restore the package from a local feed and run under Node (`RealAppTests`). The real apps need Node, and the `wasm-tools` workload (and `wasm-tools-net10` with a .NET 11 SDK). Without them, those tests are inconclusive.
 
-The repository builds with the .NET 10 SDK (`global.json`); the real apps build in folders outside it, with the newest SDK of the `dotnet` on the `PATH`. The CI's `webassembly` job installs the .NET 11 SDK and both workloads, and runs everything.
+The repository builds with the .NET 10 SDK (`global.json`); the real apps build in folders outside it, with the newest SDK of the `dotnet` on the `PATH`.
+
+The CI's `build-and-test` matrix (Windows, Linux, macOS) has no WebAssembly workload, so the native and real-app tests are skipped there; `eng/test-without-workload.ps1` runs the tests the same way on a machine that has the workloads, with a .NET 10 SDK of its own. The `webassembly` job installs the .NET 11 SDK, both workloads and Node 22, runs everything, and fails if any test was skipped.
 
 `Tests/Browser` has the runs in headless Chrome that the tests don't cover: the stress app (memory, fragmentation, timing, threads), a Blazor app and an Uno Platform app, and the minimal reproduction of the .NET 11 timer issue. Its [README](Tests/Browser/README.md) says how to run them.
 
@@ -50,7 +52,7 @@ When it fails:
    - Do the wrapped functions still zero and account in the same way?
    - Did `MS_BLOCK_ALLOC_NUM`, `mono_pagesize ()` or the GC's block size change?
 3. If the package still holds, run the tests with the new runtime pack (the workloads of a new SDK), then record the release: `eng/check-runtime-sources.ps1 -Record` writes the new digests and symbols and adds the version to `checkedVersions`. Commit `eng/runtime-sources.json`.
-4. If it doesn't, change the allocator or the list of runtime versions that `buildTransitive/Singulink.MonoWasm.CompactGcMemory.targets` applies to (`10.0.` and `11.0.`), and release a new version.
+4. If it doesn't, change the allocator or the list of runtime versions that `buildTransitive/Singulink.MonoWasm.CompactGcMemory.targets` applies to (`10.0.` and `11.0.`), and release a new version. Apps on the previous version apply the package to that runtime release until they update, so say it where users look: a GitHub release whose notes name the runtime release, and an issue pinned until the new version is out.
 
 A new major version of the runtime (12.0 and later) isn't checked: the targets don't apply to it, and say so. From .NET 12, WebAssembly apps run on CoreCLR, which allocates its heap differently.
 

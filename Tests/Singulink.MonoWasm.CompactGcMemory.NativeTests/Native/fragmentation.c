@@ -1,11 +1,12 @@
 // Linear memory growth for the GC's allocation pattern (16 KB blocks, each aligned to 16 KB and allocated on its own), with Mono's own behavior
 // (posix_memalign each) and with the allocator. Prints one line per step: "STEP <name> <growth of the C library's break in KB>" and the totals.
 //
-// Usage: fragmentation <posix|pages> <scenario> [MB]
-//   worst      a peak, then every other block freed and native allocations of half the peak: no slab is entirely free, so native code can't reuse
-//              the freed blocks. A second peak follows.
-//   app        a peak where 1 block in 16, scattered, outlives it (as long-lived objects do in an app's heap), then native allocations of half
-//              the peak, then a second peak.
+// Usage: fragmentation <posix|pages> <scenario> [MB] [native percent]
+//   oneperslab  the worst case for the allocator: a peak, then all blocks freed but one in each slab (1 in 16, evenly spread), so that no slab
+//               empties and native code can reuse none of the freed blocks; then native allocations of a share of the peak (default 50%), then
+//               a second peak.
+//   everyother  the same with every other block surviving.
+//   app         a peak where 1 block in 16, scattered at random, outlives it (as long-lived objects do in an app's heap), then the same.
 
 #include "singulink_compact_gc_memory.c"
 #include <emscripten/heap.h>
@@ -59,12 +60,13 @@ int
 main (int argc, char **argv)
 {
 	use_pages = argc > 1 && !strcmp (argv [1], "pages");
-	const char *scenario = argc > 2 ? argv [2] : "worst";
+	const char *scenario = argc > 2 ? argv [2] : "oneperslab";
 	int mb = argc > 3 ? atoi (argv [3]) : 256;
+	int native_percent = argc > 4 ? atoi (argv [4]) : 50;
 	int count = mb * 64;
 	size_t start = heap ();
 	void **blocks = (void **)malloc (sizeof (void *) * (size_t)count);
-	void **native = (void **)malloc (sizeof (void *) * (size_t)count * 16);
+	void **native = (void **)malloc (sizeof (void *) * (size_t)count * 4 * (size_t)(native_percent / 25 + 1));
 	uint32_t seed = 7;
 	last = heap ();
 
@@ -78,10 +80,13 @@ main (int argc, char **argv)
 	}
 	step ("peak1");
 
-	if (!strcmp (scenario, "worst")) {
-		for (int i = 0; i < count; i += 2) {
-			block_free (blocks [i]);
-			blocks [i] = NULL;
+	if (!strcmp (scenario, "oneperslab") || !strcmp (scenario, "everyother")) {
+		int keep_every = !strcmp (scenario, "everyother") ? 2 : CGM_SLAB_PAGES;
+		for (int i = 0; i < count; i++) {
+			if (i % keep_every != 0) {
+				block_free (blocks [i]);
+				blocks [i] = NULL;
+			}
 		}
 	} else {
 		for (int i = 0; i < count; i++) {
@@ -95,9 +100,9 @@ main (int argc, char **argv)
 	step ("freed");
 
 	int n = 0;
-	for (size_t total = 0; total < (size_t)count * CGM_PAGE / 2; total += 4096)
+	for (size_t total = 0; total < (size_t)count * CGM_PAGE / 100 * (size_t)native_percent; total += 4096)
 		native [n++] = malloc (4096 - 16);
-	step ("native-half");
+	step ("native");
 	for (int i = 0; i < n; i++)
 		free (native [i]);
 

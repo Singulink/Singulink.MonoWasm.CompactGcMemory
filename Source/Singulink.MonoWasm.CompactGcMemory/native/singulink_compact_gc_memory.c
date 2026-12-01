@@ -44,7 +44,7 @@
 #define CGM_MONO_MMAP_NOZERO (1 << 10)
 
 // The statistics' first value, which tells a reader that the allocator is linked in, and the layout's version.
-#define CGM_STATS_MAGIC 0x43474D31u // "CGM1"
+#define CGM_STATS_MAGIC 0x43474D32 // "CGM2": 64-bit values
 
 #if CGM_SLAB_PAGES < 1 || CGM_SLAB_PAGES > 64 || CGM_SLAB_PAGES < CGM_MAX_SERVE_PAGES
 #error "CGM_SLAB_PAGES must be between CGM_MAX_SERVE_PAGES and 64"
@@ -73,9 +73,14 @@ static int slab_count, slab_capacity;
 static int first_maybe_free;     // every slab below this index is full
 static int empty_slabs;          // slabs with used == 0
 
-static uint32_t stat_served_allocs, stat_served_frees, stat_pages_in_use, stat_peak_pages_in_use;
-static uint32_t stat_slabs_acquired, stat_slabs_released, stat_peak_slabs, stat_length_mismatches;
-static uint32_t stat_passed_allocs, stat_passed_frees, stat_pages_zeroed; // atomic
+// The statistics are 64-bit, so that the counts of a long-running app don't wrap.
+static uint64_t stat_served_allocs, stat_served_frees, stat_pages_in_use, stat_peak_pages_in_use;
+static uint64_t stat_slabs_acquired, stat_slabs_released, stat_peak_slabs, stat_other_length_frees;
+static uint64_t stat_passed_allocs, stat_passed_frees, stat_pages_zeroed; // atomic
+
+// Set while __wrap_mono_valloc passes a request through: Mono's mono_valloc calls mono_valloc_aligned, which --wrap may route to
+// __wrap_mono_valloc_aligned, and that request is then counted once, by __wrap_mono_valloc.
+static _Thread_local int cgm_in_valloc;
 
 // A spin lock. It never waits in Atomics.wait, so it is allowed on the browser's main thread. In builds without threads, clang lowers these builtins
 // to plain loads and stores; a build with threads that compiled this file without atomics fails its link (shared memory needs them).
@@ -167,7 +172,7 @@ static void
 cgm_check_table (void)
 {
 	int empty = 0;
-	uint32_t pages = 0;
+	uint64_t pages = 0;
 	for (int i = 0; i < slab_count; i++) {
 		cgm_slab *slab = &slabs [i];
 		if (slab->base % CGM_PAGE != 0)
@@ -184,7 +189,7 @@ cgm_check_table (void)
 			cgm_fatal ("checked mode: a slab below the search hint has free pages", (void *)slab->base, CGM_SLAB_BYTES);
 		if (slab->used == 0)
 			empty++;
-		pages += (uint32_t)__builtin_popcountll (slab->used);
+		pages += (uint64_t)__builtin_popcountll (slab->used);
 	}
 	if (empty != empty_slabs || empty > CGM_KEEP_EMPTY_SLABS || pages != stat_pages_in_use)
 		cgm_fatal ("checked mode: the slab counts don't add up", NULL, (size_t)pages);
@@ -258,8 +263,8 @@ cgm_add_slab (void)
 	if (index < first_maybe_free)
 		first_maybe_free = index;
 	stat_slabs_acquired++;
-	if ((uint32_t)slab_count > stat_peak_slabs)
-		stat_peak_slabs = (uint32_t)slab_count;
+	if ((uint64_t)slab_count > stat_peak_slabs)
+		stat_peak_slabs = (uint64_t)slab_count;
 	return index;
 }
 
@@ -322,7 +327,7 @@ cgm_alloc (size_t size, int flags, int type)
 		while (first_maybe_free < slab_count && slabs [first_maybe_free].used == (CGM_ALL >> (64 - CGM_SLAB_PAGES)))
 			first_maybe_free++;
 		stat_served_allocs++;
-		stat_pages_in_use += (uint32_t)count;
+		stat_pages_in_use += (uint64_t)count;
 		if (stat_pages_in_use > stat_peak_pages_in_use)
 			stat_peak_pages_in_use = stat_pages_in_use;
 #if SINGULINK_CGM_CHECKED
@@ -390,7 +395,7 @@ cgm_free (void *addr, size_t length, int type)
 		count++;
 	uint64_t mask = cgm_mask (page, count);
 	if ((length + CGM_PAGE - 1) / CGM_PAGE != (size_t)count)
-		stat_length_mismatches++;
+		stat_other_length_frees++;
 #if SINGULINK_CGM_CHECKED
 	memset (addr, CGM_POISON, (size_t)count * CGM_PAGE);
 #endif
@@ -401,7 +406,7 @@ cgm_free (void *addr, size_t length, int type)
 	if (index < first_maybe_free)
 		first_maybe_free = index;
 	stat_served_frees++;
-	stat_pages_in_use -= (uint32_t)count;
+	stat_pages_in_use -= (uint64_t)count;
 	if (slab->used == 0) {
 		empty_slabs++;
 		if (empty_slabs > CGM_KEEP_EMPTY_SLABS)
@@ -428,7 +433,10 @@ __wrap_mono_valloc (void *addr, size_t length, int flags, int type)
 			return result;
 	}
 	__atomic_fetch_add (&stat_passed_allocs, 1, __ATOMIC_RELAXED);
-	return __real_mono_valloc (addr, length, flags, type);
+	cgm_in_valloc = 1;
+	void *result = __real_mono_valloc (addr, length, flags, type);
+	cgm_in_valloc = 0;
+	return result;
 }
 
 EMSCRIPTEN_KEEPALIVE void *
@@ -439,7 +447,8 @@ __wrap_mono_valloc_aligned (size_t size, size_t alignment, int flags, int type)
 		if (result)
 			return result;
 	}
-	__atomic_fetch_add (&stat_passed_allocs, 1, __ATOMIC_RELAXED);
+	if (!cgm_in_valloc)
+		__atomic_fetch_add (&stat_passed_allocs, 1, __ATOMIC_RELAXED);
 	return __real_mono_valloc_aligned (size, alignment, flags, type);
 }
 
@@ -452,36 +461,59 @@ __wrap_mono_vfree (void *addr, size_t length, int type)
 	return __real_mono_vfree (addr, length, type);
 }
 
-// The statistics, which the package's CompactGcMemory class reads (Singulink.MonoWasm.CompactGcMemory.CompactGcMemoryStatistics lists them).
-// Writes up to capacity values to out and returns how many it wrote.
+// The statistics, which the package's CompactGcMemory class reads (Singulink.MonoWasm.CompactGcMemoryStatistics, in this order; the package's
+// tests check that the two agree). Writes up to capacity 64-bit values to out and returns how many it wrote.
+enum {
+	CGM_STAT_MAGIC,                // CGM_STATS_MAGIC: the allocator is linked, and the layout's version
+	CGM_STAT_CHECKED,              // 1 in checked mode
+	CGM_STAT_PAGE_SIZE,            // bytes
+	CGM_STAT_SLAB_PAGES,
+	CGM_STAT_SLAB_COUNT,
+	CGM_STAT_EMPTY_SLAB_COUNT,
+	CGM_STAT_PEAK_SLAB_COUNT,
+	CGM_STAT_PAGES_IN_USE,
+	CGM_STAT_PEAK_PAGES_IN_USE,
+	CGM_STAT_SERVED_ALLOCATIONS,
+	CGM_STAT_SERVED_FREES,
+	CGM_STAT_PASSED_THROUGH_ALLOCATIONS,
+	CGM_STAT_PASSED_THROUGH_FREES,
+	CGM_STAT_SLABS_ACQUIRED,
+	CGM_STAT_SLABS_RELEASED,
+	CGM_STAT_PAGES_ZEROED,
+	CGM_STAT_FREES_WITH_OTHER_LENGTH,
+	CGM_STAT_NATIVE_HEAP_END,      // bytes
+	CGM_STAT_COUNT
+};
+
 EMSCRIPTEN_KEEPALIVE int
-singulink_compact_gc_memory_stats (uint32_t *out, int capacity)
+singulink_compact_gc_memory_stats (int64_t *out, int capacity)
 {
-	uint32_t values [18];
+	int64_t values [CGM_STAT_COUNT];
 	cgm_lock ();
 #if SINGULINK_CGM_CHECKED
 	cgm_check_table ();
 #endif
-	values [0] = CGM_STATS_MAGIC;
-	values [1] = SINGULINK_CGM_CHECKED;
-	values [2] = (uint32_t)CGM_PAGE;
-	values [3] = (uint32_t)CGM_SLAB_PAGES;
-	values [4] = (uint32_t)slab_count;
-	values [5] = (uint32_t)empty_slabs;
-	values [6] = stat_peak_slabs;
-	values [7] = stat_pages_in_use;
-	values [8] = stat_peak_pages_in_use;
-	values [9] = stat_served_allocs;
-	values [10] = stat_served_frees;
-	values [11] = __atomic_load_n (&stat_passed_allocs, __ATOMIC_RELAXED);
-	values [12] = __atomic_load_n (&stat_passed_frees, __ATOMIC_RELAXED);
-	values [13] = stat_slabs_acquired;
-	values [14] = stat_slabs_released;
-	values [15] = __atomic_load_n (&stat_pages_zeroed, __ATOMIC_RELAXED);
-	values [16] = stat_length_mismatches;
-	values [17] = (uint32_t)(sbrk (0) == (void *)-1 ? 0 : (uintptr_t)sbrk (0));
+	values [CGM_STAT_MAGIC] = CGM_STATS_MAGIC;
+	values [CGM_STAT_CHECKED] = SINGULINK_CGM_CHECKED;
+	values [CGM_STAT_PAGE_SIZE] = (int64_t)CGM_PAGE;
+	values [CGM_STAT_SLAB_PAGES] = CGM_SLAB_PAGES;
+	values [CGM_STAT_SLAB_COUNT] = slab_count;
+	values [CGM_STAT_EMPTY_SLAB_COUNT] = empty_slabs;
+	values [CGM_STAT_PEAK_SLAB_COUNT] = (int64_t)stat_peak_slabs;
+	values [CGM_STAT_PAGES_IN_USE] = (int64_t)stat_pages_in_use;
+	values [CGM_STAT_PEAK_PAGES_IN_USE] = (int64_t)stat_peak_pages_in_use;
+	values [CGM_STAT_SERVED_ALLOCATIONS] = (int64_t)stat_served_allocs;
+	values [CGM_STAT_SERVED_FREES] = (int64_t)stat_served_frees;
+	values [CGM_STAT_PASSED_THROUGH_ALLOCATIONS] = (int64_t)__atomic_load_n (&stat_passed_allocs, __ATOMIC_RELAXED);
+	values [CGM_STAT_PASSED_THROUGH_FREES] = (int64_t)__atomic_load_n (&stat_passed_frees, __ATOMIC_RELAXED);
+	values [CGM_STAT_SLABS_ACQUIRED] = (int64_t)stat_slabs_acquired;
+	values [CGM_STAT_SLABS_RELEASED] = (int64_t)stat_slabs_released;
+	values [CGM_STAT_PAGES_ZEROED] = (int64_t)__atomic_load_n (&stat_pages_zeroed, __ATOMIC_RELAXED);
+	values [CGM_STAT_FREES_WITH_OTHER_LENGTH] = (int64_t)stat_other_length_frees;
+	void *end = sbrk (0);
+	values [CGM_STAT_NATIVE_HEAP_END] = end == (void *)-1 ? 0 : (int64_t)(uintptr_t)end;
 	cgm_unlock ();
-	int count = capacity < 18 ? capacity : 18;
+	int count = capacity < CGM_STAT_COUNT ? capacity : CGM_STAT_COUNT;
 	for (int i = 0; i < count; i++)
 		out [i] = values [i];
 	return count < 0 ? 0 : count;

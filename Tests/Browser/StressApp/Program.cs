@@ -351,7 +351,7 @@ static class Program
         Probe.probe_mallinfo(malloc);
         var statistics = CompactGcMemory.GetStatistics();
         string package = statistics == null ? "package=none" : string.Create(CultureInfo.InvariantCulture,
-            $"slabs={statistics.Slabs} in_use_mb={statistics.BytesInUse / 1048576.0:F1} held_free_mb={statistics.HeldFreeBytes / 1048576.0:F1} served={statistics.ServedAllocations} released={statistics.SlabsReleased}");
+            $"slabs={statistics.SlabCount} in_use_mb={statistics.BytesInUse / 1048576.0:F1} held_free_mb={statistics.HeldFreeBytes / 1048576.0:F1} served={statistics.ServedAllocations} released={statistics.SlabsReleased}");
 
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
             $"MEM {label} managed_mb={GC.GetTotalMemory(false) / 1048576.0:F1} heap_mb={GC.GetGCMemoryInfo().HeapSizeBytes / 1048576.0:F1} linear_mb={Probe.probe_heap_size() / 1048576.0:F1} sbrk_mb={Probe.probe_sbrk() / 1048576.0:F1} dl_free_mb={malloc[2] / 1048576.0:F1} {package}"));

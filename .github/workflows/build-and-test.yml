@@ -16,7 +16,8 @@ concurrency:
 
 jobs:
   # The package's build files and mock apps, as its users build on Windows, Linux and macOS. Without a WebAssembly workload, the allocator's native
-  # tests and the real apps' tests are inconclusive: the webassembly job runs them.
+  # tests and the real apps' tests are inconclusive (skipped): the webassembly job runs them. --ignore-exit-code 8 keeps a test module whose tests
+  # were all skipped from failing the job ("zero tests ran"), in case a test platform version counts skipped tests that way.
   build-and-test:
     strategy:
       fail-fast: false
@@ -49,7 +50,7 @@ jobs:
     - name: Build
       run: dotnet build Singulink.MonoWasm.CompactGcMemory.slnx --configuration ${{ matrix.configuration }} --no-restore
     - name: Test
-      run: dotnet test Singulink.MonoWasm.CompactGcMemory.slnx --configuration ${{ matrix.configuration }} --no-build --verbosity normal
+      run: dotnet test Singulink.MonoWasm.CompactGcMemory.slnx --configuration ${{ matrix.configuration }} --no-build --verbosity normal --ignore-exit-code 8
 
   # The allocator compiled with the Emscripten of each WebAssembly workload (model-checked stress tests, guards), and real .NET 10 and .NET 11
   # WebAssembly apps with the package, interpreted and AOT-compiled, run under Node. The repository builds with the .NET 10 SDK (global.json); the
@@ -71,11 +72,15 @@ jobs:
     - name: Setup Node
       uses: actions/setup-node@v5
       with:
-        node-version: 24
+        node-version: 22
     - name: Install the WebAssembly workloads
       working-directory: ${{ runner.temp }}
       run: dotnet workload install wasm-tools wasm-tools-net10
     - name: Build
       run: dotnet build Singulink.MonoWasm.CompactGcMemory.slnx --configuration Release
     - name: Test
-      run: dotnet test Singulink.MonoWasm.CompactGcMemory.slnx --configuration Release --no-build --verbosity normal
+      run: dotnet test Singulink.MonoWasm.CompactGcMemory.slnx --configuration Release --no-build --verbosity normal --report-trx --results-directory TestResults
+    # Here every test must run: a skipped (inconclusive) test means that a workload, Emscripten or Node wasn't found.
+    - name: Check that no test was skipped
+      shell: pwsh
+      run: ./eng/check-test-results.ps1

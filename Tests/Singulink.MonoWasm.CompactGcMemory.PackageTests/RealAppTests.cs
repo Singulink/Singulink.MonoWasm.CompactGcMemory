@@ -121,7 +121,7 @@ public class RealAppTests
         using var app = new RealApp("net9");
         var build = app.Publish("net9.0").ShouldSucceed();
         build.NotAppliedLines.Single().ShouldStartWith(
-            $"{TestEnvironment.PackageId}: not applied: this version of the package was only checked with the runtime packs 10.0.* and 11.0.*, and the app has Microsoft.NETCore.App.Runtime.Mono.browser-wasm 9.0.",
+            $"{TestEnvironment.PackageId}: not applied: this version of the package applies to the runtime packs 10.0.* and 11.0.*, and the app has Microsoft.NETCore.App.Runtime.Mono.browser-wasm 9.0.",
             customMessage: build.Output);
 
         var (exitCode, output, lines) = app.Run();

@@ -6,151 +6,193 @@ namespace Singulink.MonoWasm;
 /// The statistics of the package's allocator, read by <see cref="CompactGcMemory.GetStatistics"/>.
 /// </summary>
 /// <remarks>
-/// The allocator serves the runtime's page-aligned requests of whole pages (the managed heap's 16 KB blocks and the pages of the GC's internal
-/// allocator) from slabs; every other request of the runtime passes through to its own allocation. The values are counts since the app started,
-/// except where they say otherwise.
+/// <para>
+/// The allocator serves the runtime's requests for whole pages aligned to a page (the managed heap's 16 KB blocks, and the pages of the GC's internal
+/// allocator) from slabs of several pages, which it takes from the app's native allocator (the C library's <c>malloc</c>). Every other request of the
+/// runtime passes through to the runtime's own allocation, unchanged.
+/// </para>
+/// <para>
+/// Counts are totals since the app started unless they say "now" or "peak". All values are 64-bit, so they don't wrap in a long-running app.
+/// </para>
 /// </remarks>
 public sealed class CompactGcMemoryStatistics
 {
-    internal CompactGcMemoryStatistics(uint[] values)
-    {
-        IsCheckedMode = values[1] != 0;
-        PageSize = (int)values[2];
-        SlabPages = (int)values[3];
-        Slabs = (int)values[4];
-        EmptySlabs = (int)values[5];
-        PeakSlabs = (int)values[6];
-        PagesInUse = values[7];
-        PeakPagesInUse = values[8];
-        ServedAllocations = values[9];
-        ServedFrees = values[10];
-        PassedAllocations = values[11];
-        PassedFrees = values[12];
-        SlabsAcquired = values[13];
-        SlabsReleased = values[14];
-        PagesZeroed = values[15];
-        LengthMismatches = values[16];
-        HeapEnd = values[17];
-    }
-
-    /// <summary>
-    /// Gets a value indicating whether the allocator is the checked one (<c>MonoWasmCompactGcMemoryChecked</c>), which aborts the app on the first
-    /// inconsistency.
-    /// </summary>
-    public bool IsCheckedMode { get; }
-
-    /// <summary>
-    /// Gets the size of a page in bytes: the runtime's page size on WebAssembly, which is also the size of the managed heap's blocks (16 KB).
-    /// </summary>
-    public int PageSize { get; }
-
-    /// <summary>
-    /// Gets the number of pages in a slab.
-    /// </summary>
-    public int SlabPages { get; }
-
-    /// <summary>
-    /// Gets the number of slabs the allocator holds now.
-    /// </summary>
-    public int Slabs { get; }
-
-    /// <summary>
-    /// Gets the number of the slabs held now that are entirely free (a few are kept before one goes back to the native allocator).
-    /// </summary>
-    public int EmptySlabs { get; }
-
-    /// <summary>
-    /// Gets the highest number of slabs held at once.
-    /// </summary>
-    public int PeakSlabs { get; }
-
-    /// <summary>
-    /// Gets the number of pages in use now.
-    /// </summary>
-    public uint PagesInUse { get; }
-
-    /// <summary>
-    /// Gets the highest number of pages in use at once.
-    /// </summary>
-    public uint PeakPagesInUse { get; }
-
-    /// <summary>
-    /// Gets the number of allocations the allocator served.
-    /// </summary>
-    public uint ServedAllocations { get; }
-
-    /// <summary>
-    /// Gets the number of its allocations that were freed.
-    /// </summary>
-    public uint ServedFrees { get; }
-
-    /// <summary>
-    /// Gets the number of the runtime's allocations that passed through to its own allocation (requests that aren't page-aligned whole pages).
-    /// </summary>
-    public uint PassedAllocations { get; }
-
-    /// <summary>
-    /// Gets the number of the runtime's frees that passed through to its own.
-    /// </summary>
-    public uint PassedFrees { get; }
-
-    /// <summary>
-    /// Gets the number of slabs taken from the native allocator.
-    /// </summary>
-    public uint SlabsAcquired { get; }
-
-    /// <summary>
-    /// Gets the number of slabs given back to the native allocator, which can then use that memory for anything.
-    /// </summary>
-    public uint SlabsReleased { get; }
-
-    /// <summary>
-    /// Gets the number of pages that were zeroed before they were handed out.
-    /// </summary>
-    public uint PagesZeroed { get; }
-
-    /// <summary>
-    /// Gets the number of frees whose length wasn't the length of the allocation (some of the runtime's frees pass a single page): the whole
-    /// allocation is freed, as the runtime's own free does.
-    /// </summary>
-    public uint LengthMismatches { get; }
-
-    /// <summary>
-    /// Gets the end of the native heap (the C runtime's break), in bytes from the start of linear memory: the high-water mark of the memory that the
-    /// app's native allocations, the managed heap's included, take.
-    /// </summary>
-    public uint HeapEnd { get; }
-
-    /// <summary>
-    /// Gets the bytes held in slabs, in use or not.
-    /// </summary>
-    public long SlabBytes => (long)Slabs * SlabPages * PageSize;
-
-    /// <summary>
-    /// Gets the bytes of the managed heap's pages that are in use.
-    /// </summary>
-    public long BytesInUse => (long)PagesInUse * PageSize;
-
-    /// <summary>
-    /// Gets the bytes free inside slabs that hold pages in use: memory that only the managed heap can use again until the slab is entirely free.
-    /// </summary>
-    public long HeldFreeBytes => SlabBytes - BytesInUse - ((long)EmptySlabs * SlabPages * PageSize);
-
     private const string Format =
         "{0:F1} MB in use in {1} slabs ({2:F1} MB free in slabs in use, {3} empty), peak {4:F1} MB; {5} allocations served, {6} passed through; " +
         "slabs acquired {7}, released {8}{9}";
 
-    /// <inheritdoc/>
+    internal CompactGcMemoryStatistics(long[] values)
+    {
+        IsCheckedMode = values[(int)StatisticsIndex.Checked] != 0;
+        PageSize = values[(int)StatisticsIndex.PageSize];
+        SlabPages = values[(int)StatisticsIndex.SlabPages];
+        SlabCount = values[(int)StatisticsIndex.SlabCount];
+        EmptySlabCount = values[(int)StatisticsIndex.EmptySlabCount];
+        PeakSlabCount = values[(int)StatisticsIndex.PeakSlabCount];
+        PagesInUse = values[(int)StatisticsIndex.PagesInUse];
+        PeakPagesInUse = values[(int)StatisticsIndex.PeakPagesInUse];
+        ServedAllocations = values[(int)StatisticsIndex.ServedAllocations];
+        ServedFrees = values[(int)StatisticsIndex.ServedFrees];
+        PassedThroughAllocations = values[(int)StatisticsIndex.PassedThroughAllocations];
+        PassedThroughFrees = values[(int)StatisticsIndex.PassedThroughFrees];
+        SlabsAcquired = values[(int)StatisticsIndex.SlabsAcquired];
+        SlabsReleased = values[(int)StatisticsIndex.SlabsReleased];
+        PagesZeroed = values[(int)StatisticsIndex.PagesZeroed];
+        FreesWithOtherLength = values[(int)StatisticsIndex.FreesWithOtherLength];
+        NativeHeapEnd = values[(int)StatisticsIndex.NativeHeapEnd];
+    }
+
+    /// <summary>
+    /// The positions of the values that the allocator's <c>singulink_compact_gc_memory_stats</c> writes: the same order as its <c>CGM_STAT_</c>
+    /// constants, which the package's tests compare with these names.
+    /// </summary>
+    internal enum StatisticsIndex
+    {
+        Magic,
+        Checked,
+        PageSize,
+        SlabPages,
+        SlabCount,
+        EmptySlabCount,
+        PeakSlabCount,
+        PagesInUse,
+        PeakPagesInUse,
+        ServedAllocations,
+        ServedFrees,
+        PassedThroughAllocations,
+        PassedThroughFrees,
+        SlabsAcquired,
+        SlabsReleased,
+        PagesZeroed,
+        FreesWithOtherLength,
+        NativeHeapEnd,
+        Count,
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether the linked allocator is the checked one (<c>MonoWasmCompactGcMemoryChecked</c>), which checks every page it
+    /// hands out and aborts the app on the first inconsistency.
+    /// </summary>
+    public bool IsCheckedMode { get; }
+
+    /// <summary>
+    /// Gets the size of a page, in bytes: the runtime's page size on WebAssembly, which is also the size of the managed heap's blocks (16,384).
+    /// </summary>
+    public long PageSize { get; }
+
+    /// <summary>
+    /// Gets the number of pages in a slab (16 in version 1.0).
+    /// </summary>
+    public long SlabPages { get; }
+
+    /// <summary>
+    /// Gets the number of slabs that the allocator holds now, whether their pages are in use or not.
+    /// </summary>
+    public long SlabCount { get; }
+
+    /// <summary>
+    /// Gets the number of the slabs held now that have no page in use. A few are kept for the next allocations; beyond those, a slab that empties
+    /// goes back to the native allocator.
+    /// </summary>
+    public long EmptySlabCount { get; }
+
+    /// <summary>
+    /// Gets the highest number of slabs held at once.
+    /// </summary>
+    public long PeakSlabCount { get; }
+
+    /// <summary>
+    /// Gets the number of pages handed out to the runtime and not freed yet.
+    /// </summary>
+    public long PagesInUse { get; }
+
+    /// <summary>
+    /// Gets the highest number of pages in use at once.
+    /// </summary>
+    public long PeakPagesInUse { get; }
+
+    /// <summary>
+    /// Gets the number of the runtime's allocations that the allocator served from its slabs. Each is one or more whole pages.
+    /// </summary>
+    public long ServedAllocations { get; }
+
+    /// <summary>
+    /// Gets the number of frees of allocations that the allocator served.
+    /// </summary>
+    public long ServedFrees { get; }
+
+    /// <summary>
+    /// Gets the number of the runtime's allocations that the allocator passed through to the runtime's own allocation, unchanged: requests that
+    /// aren't whole pages aligned to a page, or are larger than the allocator serves (such as the nursery and large objects).
+    /// </summary>
+    public long PassedThroughAllocations { get; }
+
+    /// <summary>
+    /// Gets the number of the runtime's frees that the allocator passed through to the runtime's own free, because it didn't serve the allocation.
+    /// </summary>
+    public long PassedThroughFrees { get; }
+
+    /// <summary>
+    /// Gets the number of slabs taken from the native allocator.
+    /// </summary>
+    public long SlabsAcquired { get; }
+
+    /// <summary>
+    /// Gets the number of slabs given back to the native allocator, which can then use that memory for any allocation.
+    /// </summary>
+    public long SlabsReleased { get; }
+
+    /// <summary>
+    /// Gets the number of pages that the allocator zeroed before it handed them out. The runtime asks for zeroed pages except for its internal
+    /// allocator's.
+    /// </summary>
+    public long PagesZeroed { get; }
+
+    /// <summary>
+    /// Gets the number of frees of a served allocation that gave another length than the allocation's. A diagnostic value: some of the runtime's
+    /// frees give the length of one page for an allocation of several, and the allocator frees the whole allocation, as the runtime's own free does.
+    /// </summary>
+    public long FreesWithOtherLength { get; }
+
+    /// <summary>
+    /// Gets the end of the native heap now (the C library's break, <c>sbrk (0)</c>), as an offset in bytes from the start of the app's linear memory:
+    /// the high-water mark of the memory that native allocations, the managed heap's included, have taken. It never goes down.
+    /// </summary>
+    public long NativeHeapEnd { get; }
+
+    /// <summary>
+    /// Gets the bytes held in slabs now, in use or not.
+    /// </summary>
+    public long SlabBytes => SlabCount * SlabPages * PageSize;
+
+    /// <summary>
+    /// Gets the bytes of the pages in use now.
+    /// </summary>
+    public long BytesInUse => PagesInUse * PageSize;
+
+    /// <summary>
+    /// Gets the highest number of bytes in use at once.
+    /// </summary>
+    public long PeakBytesInUse => PeakPagesInUse * PageSize;
+
+    /// <summary>
+    /// Gets the bytes free now inside slabs that have pages in use: memory that only the runtime's page allocations can use until the slab empties.
+    /// </summary>
+    public long HeldFreeBytes => SlabBytes - BytesInUse - (EmptySlabCount * SlabPages * PageSize);
+
+    /// <summary>
+    /// Returns a one-line summary of the statistics, in megabytes and counts.
+    /// </summary>
     public override string ToString() => string.Format(
         CultureInfo.InvariantCulture,
         Format,
         BytesInUse / 1048576.0,
-        Slabs,
+        SlabCount,
         HeldFreeBytes / 1048576.0,
-        EmptySlabs,
-        (long)PeakPagesInUse * PageSize / 1048576.0,
+        EmptySlabCount,
+        PeakBytesInUse / 1048576.0,
         ServedAllocations,
-        PassedAllocations,
+        PassedThroughAllocations,
         SlabsAcquired,
         SlabsReleased,
         IsCheckedMode ? "; checked mode" : string.Empty);

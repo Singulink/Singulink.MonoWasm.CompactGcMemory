@@ -44,42 +44,63 @@ public class TargetsTests
     }
 
     [TestMethod]
-    public void WithThreadsOnNet11AppliesOnlyWhenTheAppAsks()
+    [DataRow(null)]
+    [DataRow("MonoWasmCompactGcMemory=true")]
+    public void NeverAppliesWithThreadsOnNet11(string? setting)
     {
+        // Writing the property as true, to say that the package is on, must not opt into what couldn't be proven.
+        using var app = new MockApp("threads 11");
         string[] threads11 = ["WasmEnableThreads=true", "MockRuntimePackId=Microsoft.NETCore.App.Runtime.Mono.multithread.browser-wasm", "MockRuntimePackVersion=11.0.0"];
+        var result = app.Build(setting == null ? threads11 : [.. threads11, setting]).ShouldSucceed();
 
-        using (var app = new MockApp("threads 11"))
+        app.NativeFiles.ShouldBeEmpty();
+        app.LinkFlags.ShouldBeEmpty();
+        result.NotAppliedLines.ShouldBe([$"{TestEnvironment.PackageId}: not applied: it doesn't apply to apps with threads (WasmEnableThreads) on .NET 11, where it couldn't be proven: the runtime's own threaded runs fail there without the package too."]);
+    }
+
+    [TestMethod]
+    [DataRow("10.0.15", true)]
+    [DataRow("10.0.16", false)]
+    public void AnAppCanKeepItToTheRuntimeVersionsItTested(string version, bool applied)
+    {
+        // The README's "Runtime Versions": a target in the app's project file, which runs before the package's.
+        using var app = new MockApp("pinned", """
+            </PropertyGroup>
+            <Target Name="KeepCompactGcMemoryToTestedRuntimes" AfterTargets="ResolveFrameworkReferences">
+              <PropertyGroup Condition="'@(ResolvedRuntimePack->AnyHaveMetadataValue('NuGetPackageVersion', '10.0.15'))' != 'true'">
+                <MonoWasmCompactGcMemory>false</MonoWasmCompactGcMemory>
+              </PropertyGroup>
+            </Target>
+            <PropertyGroup>
+            """);
+
+        var result = app.Build($"MockRuntimePackVersion={version}").ShouldSucceed();
+
+        if (applied)
         {
-            var result = app.Build(threads11).ShouldSucceed();
-
-            app.NativeFiles.ShouldBeEmpty();
-            app.LinkFlags.ShouldBeEmpty();
-            result.NotAppliedLines.ShouldBe([$"{TestEnvironment.PackageId}: not applied: it isn't on by default with threads on .NET 11 (WasmEnableThreads), where it couldn't be proven: the runtime's own threaded runs fail there without the package too. Set MonoWasmCompactGcMemory to true to apply it anyway."]);
-        }
-
-        using (var app = new MockApp("threads 11 asked"))
-        {
-            var result = app.Build([.. threads11, "MonoWasmCompactGcMemory=true"]).ShouldSucceed();
-
             app.NativeFiles.ShouldBe([NormalSource]);
-            app.LinkFlags.ShouldBe(Wraps);
             result.NotAppliedLines.ShouldBeEmpty();
+        }
+        else
+        {
+            app.NativeFiles.ShouldBeEmpty();
+            result.NotAppliedLines.ShouldBe([$"{TestEnvironment.PackageId}: not applied: MonoWasmCompactGcMemory is 'false'."]);
         }
     }
 
     [TestMethod]
-    public void ImportedTwiceItDecidesOnceAsTheAppSetIt()
+    public void ImportedTwiceItDecidesOnce()
     {
         using var app = new MockApp("imported twice");
         string targets = Path.Combine(TestEnvironment.ExtractedPackageDirectory, "buildTransitive", TestEnvironment.PackageId + ".targets");
         string import = $"<Import Project=\"{targets}\" />";
         File.WriteAllText(app.ProjectFile, File.ReadAllText(app.ProjectFile).Replace(import, import + import, System.StringComparison.Ordinal));
 
-        // The second import must not take the first one's default for the app's own setting, which would apply it with threads on .NET 11.
-        var result = app.Build("WasmEnableThreads=true", "MockRuntimePackVersion=11.0.0").ShouldSucceed();
+        var result = app.Build().ShouldSucceed();
 
-        app.NativeFiles.ShouldBeEmpty();
-        result.NotAppliedLines.Length.ShouldBe(1, result.Output);
+        app.NativeFiles.ShouldBe([NormalSource]);
+        app.LinkFlags.ShouldBe(Wraps);
+        result.AppliedLines.Length.ShouldBe(1, result.Output);
         result.Output.ShouldNotContain("CGMEM001");
     }
 
@@ -144,10 +165,11 @@ public class TargetsTests
     [DataRow("MonoWasmCompactGcMemory=false", "MonoWasmCompactGcMemory is 'false'")]
     [DataRow("UseMonoRuntime=false", "the app runs on CoreCLR (UseMonoRuntime is false), which allocates its heap differently")]
     [DataRow("MockRuntimePackId=", "the app has no Mono WebAssembly runtime pack")]
-    [DataRow("MockRuntimePackVersion=9.0.12", "this version of the package was only checked with the runtime packs 10.0.* and 11.0.*, and the app has Microsoft.NETCore.App.Runtime.Mono.browser-wasm 9.0.12")]
-    [DataRow("MockRuntimePackVersion=12.0.0", "this version of the package was only checked with the runtime packs 10.0.* and 11.0.*, and the app has Microsoft.NETCore.App.Runtime.Mono.browser-wasm 12.0.0")]
+    [DataRow("MockRuntimePackVersion=9.0.12", "this version of the package applies to the runtime packs 10.0.* and 11.0.*, and the app has Microsoft.NETCore.App.Runtime.Mono.browser-wasm 9.0.12")]
+    [DataRow("MockRuntimePackVersion=12.0.0", "this version of the package applies to the runtime packs 10.0.* and 11.0.*, and the app has Microsoft.NETCore.App.Runtime.Mono.browser-wasm 12.0.0")]
     [DataRow("WasmNativeWorkload=false", "the WebAssembly build tools aren't installed, so the app's native code isn't linked again (install them with 'dotnet workload install wasm-tools', or wasm-tools-net10 for .NET 10 apps with a .NET 11 SDK)")]
     [DataRow("WasmBuildNative=false", "WasmBuildNative is false, so the app's native code isn't linked again")]
+    [DataRow("WasmAllowUndefinedSymbols=true", "WasmAllowUndefinedSymbols is true, so a link that lacks one of the runtime functions the allocator wraps wouldn't fail")]
     public void SaysOnceWhyItDoesntApply(string property, string reason)
     {
         using var app = new MockApp("not applied");
