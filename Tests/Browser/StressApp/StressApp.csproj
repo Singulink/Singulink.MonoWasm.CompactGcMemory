@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+  <!--
+    The browser and Node runs of Tests/Browser/README.md: memory, fragmentation, timing and threads, with the package (from the local feed of
+    the run) or without it (MonoWasmCompactGcMemory=false). probe.c reads the native heap's size for the measurements.
+  -->
+  <PropertyGroup>
+    <TargetFramework>$(AppTfm)</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Both builds relink, so that they differ only by the package. -->
+    <WasmBuildNative>true</WasmBuildNative>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Singulink.MonoWasm.CompactGcMemory" Version="$(PackageUnderTestVersion)" />
+    <NativeFileReference Include="probe.c" />
+  </ItemGroup>
+</Project>

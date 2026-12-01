@@ -1,0 +1,34 @@
+name: check runtime sources
+
+# Every week, checks each new release of the Mono WebAssembly runtime packs against what the allocator relies on: the runtime's sources at the
+# release's tag and the symbols of its static libraries (eng/check-runtime-sources.ps1, MAINTAINING.md "Runtime Updates"). A failure means a
+# release changed something the package depends on: the package must be checked before that release is listed as supported.
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths: [ 'eng/**', '.github/workflows/check-runtime-sources.yml' ]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v6
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v5
+      with:
+        dotnet-version: 11.0.x
+    - name: Install the WebAssembly workload (for llvm-nm)
+      working-directory: ${{ runner.temp }}
+      run: dotnet workload install wasm-tools
+    - name: Check the new runtime releases
+      shell: pwsh
+      run: ./eng/check-runtime-sources.ps1

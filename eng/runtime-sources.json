@@ -1,0 +1,333 @@
+{
+  "comment": "What eng/check-runtime-sources.ps1 compares for each Mono WebAssembly runtime release, per major version: see MAINTAINING.md, 'Runtime Updates'. 'sources' are extracts of dotnet/runtime at the release's tag; 'symbols' are the objects of the runtime pack that define or reference the wrapped functions. The digests and lists are recorded with -Record, only after a review of the differences.",
+  "packs": [
+    "microsoft.netcore.app.runtime.mono.browser-wasm",
+    "microsoft.netcore.app.runtime.mono.multithread.browser-wasm"
+  ],
+  "majors": [
+    "10.0",
+    "11.0"
+  ],
+  "sources": [
+    {
+      "path": "src/mono/mono/utils/mono-mmap-wasm.c",
+      "extract": "file",
+      "why": "defines mono_valloc, mono_valloc_aligned, mono_vfree, mono_pagesize"
+    },
+    {
+      "path": "src/mono/mono/utils/mono-mmap.h",
+      "extract": "file",
+      "why": "MONO_MMAP_NOZERO and MonoMemAccountType"
+    },
+    {
+      "path": "src/mono/mono/utils/mono-mmap.c",
+      "extract": "functions",
+      "names": [
+        "mono_account_mem"
+      ],
+      "why": "the accounting that served pages keep doing"
+    },
+    {
+      "path": "src/mono/mono/sgen/sgen-memory-governor.c",
+      "extract": "functions",
+      "names": [
+        "sgen_alloc_os_memory",
+        "sgen_alloc_os_memory_aligned",
+        "sgen_free_os_memory"
+      ],
+      "why": "sgen's calls"
+    },
+    {
+      "path": "src/mono/mono/sgen/sgen-marksweep.c",
+      "extract": "functions",
+      "names": [
+        "ms_get_empty_block",
+        "major_free_swept_blocks"
+      ],
+      "lines": [
+        "MS_BLOCK_ALLOC_NUM",
+        "nursery_align"
+      ],
+      "why": "major blocks: one block per allocation, freed one at a time"
+    },
+    {
+      "path": "src/mono/mono/sgen/sgen-los.c",
+      "extract": "file",
+      "why": "large objects: page-aligned above about 1 MB, 512-byte-aligned below, freed with another length"
+    },
+    {
+      "path": "src/mono/mono/sgen/sgen-internal.c",
+      "extract": "functions",
+      "names": [
+        "sgen_alloc_internal_dynamic",
+        "sgen_free_internal_dynamic"
+      ],
+      "why": "large internal allocations"
+    },
+    {
+      "path": "src/mono/mono/sgen/sgen-cardtable.c",
+      "extract": "lines",
+      "lines": [
+        "sgen_alloc_os_memory"
+      ],
+      "why": "the card tables"
+    },
+    {
+      "path": "src/mono/mono/utils/lock-free-alloc.c",
+      "extract": "functions",
+      "names": [
+        "alloc_sb",
+        "free_sb",
+        "desc_alloc"
+      ],
+      "why": "sgen's internal allocator: single pages, NOZERO"
+    },
+    {
+      "path": "src/mono/mono/utils/lock-free-array-queue.c",
+      "extract": "functions",
+      "names": [
+        "alloc_chunk",
+        "free_chunk"
+      ],
+      "why": "one page each"
+    },
+    {
+      "path": "src/mono/mono/utils/hazard-pointer.c",
+      "extract": "lines",
+      "lines": [
+        "mono_valloc",
+        "mono_vfree"
+      ],
+      "why": "the hazard pointer table"
+    },
+    {
+      "path": "src/mono/mono/metadata/memory-manager.c",
+      "extract": "functions",
+      "names": [
+        "lock_free_mempool_free",
+        "lock_free_mempool_chunk_new"
+      ],
+      "why": "chunks of several pages freed with one page's length"
+    },
+    {
+      "path": "src/mono/mono/utils/mono-codeman.c",
+      "extract": "lines",
+      "lines": [
+        "mono_valloc",
+        "mono_vfree"
+      ],
+      "why": "code memory"
+    },
+    {
+      "path": "src/mono/mono/utils/dlmalloc.c",
+      "extract": "lines",
+      "lines": [
+        "CALL_MMAP",
+        "CALL_MUNMAP"
+      ],
+      "why": "Mono's private dlmalloc maps through mono_valloc"
+    },
+    {
+      "path": "src/mono/mono/mini/interp/interp.c",
+      "extract": "functions",
+      "names": [
+        "get_context",
+        "interp_free_context"
+      ],
+      "why": "the interpreter's stacks"
+    }
+  ],
+  "baseline": {
+    "10.0": {
+      "src/mono/mono/utils/mono-mmap-wasm.c": "642af9e698c70950",
+      "src/mono/mono/utils/mono-mmap.h": "458e84816a063e74",
+      "src/mono/mono/utils/mono-mmap.c": "2300fe34117d253e",
+      "src/mono/mono/sgen/sgen-memory-governor.c": "591a8ab6d27e63fa",
+      "src/mono/mono/sgen/sgen-marksweep.c": "4d20f0f55c0b5dcf",
+      "src/mono/mono/sgen/sgen-los.c": "064462829ccd2ce6",
+      "src/mono/mono/sgen/sgen-internal.c": "0606e2bf0d8f9d88",
+      "src/mono/mono/sgen/sgen-cardtable.c": "1cfa451e5dc02bb1",
+      "src/mono/mono/utils/lock-free-alloc.c": "13dacb74a1414adc",
+      "src/mono/mono/utils/lock-free-array-queue.c": "687edcb3cccdc9ed",
+      "src/mono/mono/utils/hazard-pointer.c": "fb87881974e4530c",
+      "src/mono/mono/metadata/memory-manager.c": "4bf90e9dab2efa04",
+      "src/mono/mono/utils/mono-codeman.c": "f40a1d11779d6557",
+      "src/mono/mono/utils/dlmalloc.c": "ec57242cd89d714e",
+      "src/mono/mono/mini/interp/interp.c": "af2e0c0f7a3f8eff"
+    },
+    "11.0": {
+      "src/mono/mono/utils/mono-mmap-wasm.c": "642af9e698c70950",
+      "src/mono/mono/utils/mono-mmap.h": "458e84816a063e74",
+      "src/mono/mono/utils/mono-mmap.c": "2300fe34117d253e",
+      "src/mono/mono/sgen/sgen-memory-governor.c": "591a8ab6d27e63fa",
+      "src/mono/mono/sgen/sgen-marksweep.c": "4d20f0f55c0b5dcf",
+      "src/mono/mono/sgen/sgen-los.c": "064462829ccd2ce6",
+      "src/mono/mono/sgen/sgen-internal.c": "0606e2bf0d8f9d88",
+      "src/mono/mono/sgen/sgen-cardtable.c": "1cfa451e5dc02bb1",
+      "src/mono/mono/utils/lock-free-alloc.c": "13dacb74a1414adc",
+      "src/mono/mono/utils/lock-free-array-queue.c": "687edcb3cccdc9ed",
+      "src/mono/mono/utils/hazard-pointer.c": "fb87881974e4530c",
+      "src/mono/mono/metadata/memory-manager.c": "e3da6f6a48c03e94",
+      "src/mono/mono/utils/mono-codeman.c": "f40a1d11779d6557",
+      "src/mono/mono/utils/dlmalloc.c": "ec57242cd89d714e",
+      "src/mono/mono/mini/interp/interp.c": "af2e0c0f7a3f8eff"
+    }
+  },
+  "symbols": [
+    {
+      "major": "10.0",
+      "pack": "microsoft.netcore.app.runtime.mono.browser-wasm",
+      "objects": [
+        "libmono-component-diagnostics_tracing-static.a:ep-rt-mono-profiler-provider.c.o U mono_valloc",
+        "libmono-component-diagnostics_tracing-static.a:ep-rt-mono-profiler-provider.c.o U mono_vfree",
+        "libmono-component-diagnostics_tracing-static.a:unity_0_c.c.o U mono_valloc",
+        "libmono-component-diagnostics_tracing-static.a:unity_0_c.c.o U mono_vfree",
+        "libmono-ee-interp.a:interp.c.o U mono_valloc",
+        "libmono-ee-interp.a:interp.c.o U mono_valloc_aligned",
+        "libmono-ee-interp.a:interp.c.o U mono_vfree",
+        "libmono-profiler-log.a:log.c.o U mono_valloc",
+        "libmono-profiler-log.a:log.c.o U mono_vfree",
+        "libmonosgen-2.0.a:dlmalloc.c.o U mono_valloc",
+        "libmonosgen-2.0.a:dlmalloc.c.o U mono_vfree",
+        "libmonosgen-2.0.a:hazard-pointer.c.o U mono_valloc",
+        "libmonosgen-2.0.a:lock-free-alloc.c.o U mono_valloc",
+        "libmonosgen-2.0.a:lock-free-alloc.c.o U mono_valloc_aligned",
+        "libmonosgen-2.0.a:lock-free-alloc.c.o U mono_vfree",
+        "libmonosgen-2.0.a:lock-free-array-queue.c.o U mono_valloc",
+        "libmonosgen-2.0.a:lock-free-array-queue.c.o U mono_vfree",
+        "libmonosgen-2.0.a:memory-manager.c.o U mono_valloc",
+        "libmonosgen-2.0.a:mono-codeman.c.o U mono_valloc",
+        "libmonosgen-2.0.a:mono-codeman.c.o U mono_vfree",
+        "libmonosgen-2.0.a:mono-mmap.c.o T mono_account_mem",
+        "libmonosgen-2.0.a:mono-mmap-wasm.c.o T mono_valloc",
+        "libmonosgen-2.0.a:mono-mmap-wasm.c.o T mono_valloc_aligned",
+        "libmonosgen-2.0.a:mono-mmap-wasm.c.o T mono_vfree",
+        "libmonosgen-2.0.a:mono-mmap-wasm.c.o U mono_account_mem",
+        "libmonosgen-2.0.a:sgen-memory-governor.c.o U mono_valloc",
+        "libmonosgen-2.0.a:sgen-memory-governor.c.o U mono_valloc_aligned",
+        "libmonosgen-2.0.a:sgen-memory-governor.c.o U mono_vfree"
+      ]
+    },
+    {
+      "major": "10.0",
+      "pack": "microsoft.netcore.app.runtime.mono.multithread.browser-wasm",
+      "objects": [
+        "libmono-component-diagnostics_tracing-static.a:ep-rt-mono-profiler-provider.c.o U mono_valloc",
+        "libmono-component-diagnostics_tracing-static.a:ep-rt-mono-profiler-provider.c.o U mono_vfree",
+        "libmono-component-diagnostics_tracing-static.a:unity_0_c.c.o U mono_valloc",
+        "libmono-component-diagnostics_tracing-static.a:unity_0_c.c.o U mono_vfree",
+        "libmono-ee-interp.a:interp.c.o U mono_valloc",
+        "libmono-ee-interp.a:interp.c.o U mono_valloc_aligned",
+        "libmono-ee-interp.a:interp.c.o U mono_vfree",
+        "libmono-profiler-log.a:log.c.o U mono_valloc",
+        "libmono-profiler-log.a:log.c.o U mono_vfree",
+        "libmonosgen-2.0.a:dlmalloc.c.o U mono_valloc",
+        "libmonosgen-2.0.a:dlmalloc.c.o U mono_vfree",
+        "libmonosgen-2.0.a:hazard-pointer.c.o U mono_valloc",
+        "libmonosgen-2.0.a:lock-free-alloc.c.o U mono_valloc",
+        "libmonosgen-2.0.a:lock-free-alloc.c.o U mono_valloc_aligned",
+        "libmonosgen-2.0.a:lock-free-alloc.c.o U mono_vfree",
+        "libmonosgen-2.0.a:lock-free-array-queue.c.o U mono_valloc",
+        "libmonosgen-2.0.a:lock-free-array-queue.c.o U mono_vfree",
+        "libmonosgen-2.0.a:memory-manager.c.o U mono_valloc",
+        "libmonosgen-2.0.a:mono-codeman.c.o U mono_valloc",
+        "libmonosgen-2.0.a:mono-codeman.c.o U mono_vfree",
+        "libmonosgen-2.0.a:mono-mmap.c.o T mono_account_mem",
+        "libmonosgen-2.0.a:mono-mmap-wasm.c.o T mono_valloc",
+        "libmonosgen-2.0.a:mono-mmap-wasm.c.o T mono_valloc_aligned",
+        "libmonosgen-2.0.a:mono-mmap-wasm.c.o T mono_vfree",
+        "libmonosgen-2.0.a:mono-mmap-wasm.c.o U mono_account_mem",
+        "libmonosgen-2.0.a:sgen-memory-governor.c.o U mono_valloc",
+        "libmonosgen-2.0.a:sgen-memory-governor.c.o U mono_valloc_aligned",
+        "libmonosgen-2.0.a:sgen-memory-governor.c.o U mono_vfree"
+      ]
+    },
+    {
+      "major": "11.0",
+      "pack": "microsoft.netcore.app.runtime.mono.browser-wasm",
+      "objects": [
+        "libmono-component-diagnostics_tracing-static.a:ep-rt-mono-profiler-provider.c.o U mono_valloc",
+        "libmono-component-diagnostics_tracing-static.a:ep-rt-mono-profiler-provider.c.o U mono_vfree",
+        "libmono-component-diagnostics_tracing-static.a:unity_0_c.c.o U mono_valloc",
+        "libmono-component-diagnostics_tracing-static.a:unity_0_c.c.o U mono_vfree",
+        "libmono-ee-interp.a:interp.c.o U mono_valloc",
+        "libmono-ee-interp.a:interp.c.o U mono_valloc_aligned",
+        "libmono-ee-interp.a:interp.c.o U mono_vfree",
+        "libmono-profiler-log.a:log.c.o U mono_valloc",
+        "libmono-profiler-log.a:log.c.o U mono_vfree",
+        "libmonosgen-2.0.a:dlmalloc.c.o U mono_valloc",
+        "libmonosgen-2.0.a:dlmalloc.c.o U mono_vfree",
+        "libmonosgen-2.0.a:hazard-pointer.c.o U mono_valloc",
+        "libmonosgen-2.0.a:lock-free-alloc.c.o U mono_valloc",
+        "libmonosgen-2.0.a:lock-free-alloc.c.o U mono_valloc_aligned",
+        "libmonosgen-2.0.a:lock-free-alloc.c.o U mono_vfree",
+        "libmonosgen-2.0.a:lock-free-array-queue.c.o U mono_valloc",
+        "libmonosgen-2.0.a:lock-free-array-queue.c.o U mono_vfree",
+        "libmonosgen-2.0.a:memory-manager.c.o U mono_valloc",
+        "libmonosgen-2.0.a:mono-codeman.c.o U mono_valloc",
+        "libmonosgen-2.0.a:mono-codeman.c.o U mono_vfree",
+        "libmonosgen-2.0.a:mono-mmap.c.o T mono_account_mem",
+        "libmonosgen-2.0.a:mono-mmap-wasm.c.o T mono_valloc",
+        "libmonosgen-2.0.a:mono-mmap-wasm.c.o T mono_valloc_aligned",
+        "libmonosgen-2.0.a:mono-mmap-wasm.c.o T mono_vfree",
+        "libmonosgen-2.0.a:mono-mmap-wasm.c.o U mono_account_mem",
+        "libmonosgen-2.0.a:sgen-memory-governor.c.o U mono_valloc",
+        "libmonosgen-2.0.a:sgen-memory-governor.c.o U mono_valloc_aligned",
+        "libmonosgen-2.0.a:sgen-memory-governor.c.o U mono_vfree"
+      ]
+    },
+    {
+      "major": "11.0",
+      "pack": "microsoft.netcore.app.runtime.mono.multithread.browser-wasm",
+      "objects": [
+        "libmono-component-diagnostics_tracing-static.a:ep-rt-mono-profiler-provider.c.o U mono_valloc",
+        "libmono-component-diagnostics_tracing-static.a:ep-rt-mono-profiler-provider.c.o U mono_vfree",
+        "libmono-component-diagnostics_tracing-static.a:unity_0_c.c.o U mono_valloc",
+        "libmono-component-diagnostics_tracing-static.a:unity_0_c.c.o U mono_vfree",
+        "libmono-ee-interp.a:interp.c.o U mono_valloc",
+        "libmono-ee-interp.a:interp.c.o U mono_valloc_aligned",
+        "libmono-ee-interp.a:interp.c.o U mono_vfree",
+        "libmono-profiler-log.a:log.c.o U mono_valloc",
+        "libmono-profiler-log.a:log.c.o U mono_vfree",
+        "libmonosgen-2.0.a:dlmalloc.c.o U mono_valloc",
+        "libmonosgen-2.0.a:dlmalloc.c.o U mono_vfree",
+        "libmonosgen-2.0.a:hazard-pointer.c.o U mono_valloc",
+        "libmonosgen-2.0.a:lock-free-alloc.c.o U mono_valloc",
+        "libmonosgen-2.0.a:lock-free-alloc.c.o U mono_valloc_aligned",
+        "libmonosgen-2.0.a:lock-free-alloc.c.o U mono_vfree",
+        "libmonosgen-2.0.a:lock-free-array-queue.c.o U mono_valloc",
+        "libmonosgen-2.0.a:lock-free-array-queue.c.o U mono_vfree",
+        "libmonosgen-2.0.a:memory-manager.c.o U mono_valloc",
+        "libmonosgen-2.0.a:mono-codeman.c.o U mono_valloc",
+        "libmonosgen-2.0.a:mono-codeman.c.o U mono_vfree",
+        "libmonosgen-2.0.a:mono-mmap.c.o T mono_account_mem",
+        "libmonosgen-2.0.a:mono-mmap-wasm.c.o T mono_valloc",
+        "libmonosgen-2.0.a:mono-mmap-wasm.c.o T mono_valloc_aligned",
+        "libmonosgen-2.0.a:mono-mmap-wasm.c.o T mono_vfree",
+        "libmonosgen-2.0.a:mono-mmap-wasm.c.o U mono_account_mem",
+        "libmonosgen-2.0.a:sgen-memory-governor.c.o U mono_valloc",
+        "libmonosgen-2.0.a:sgen-memory-governor.c.o U mono_valloc_aligned",
+        "libmonosgen-2.0.a:sgen-memory-governor.c.o U mono_vfree"
+      ]
+    }
+  ],
+  "checkedVersions": [
+    "10.0.0",
+    "10.0.1",
+    "10.0.2",
+    "10.0.3",
+    "10.0.4",
+    "10.0.5",
+    "10.0.6",
+    "10.0.7",
+    "10.0.8",
+    "10.0.9",
+    "10.0.10",
+    "10.0.11",
+    "10.0.12",
+    "10.0.13",
+    "10.0.14",
+    "10.0.15",
+    "11.0.0"
+  ]
+}
