@@ -1,0 +1,28 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!--
+      The package's build files add native\singulink_compact_gc_memory.c to the native link of Mono WebAssembly apps; this assembly only reads the
+      allocator's statistics. netstandard2.0 so that any project can reference the package: it does nothing outside Mono WebAssembly apps.
+    -->
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <RootNamespace>Singulink.MonoWasm</RootNamespace>
+
+    <PackageId>Singulink.MonoWasm.CompactGcMemory</PackageId>
+    <PackageTags>WebAssembly; WASM; Mono; GC; memory; Blazor; Uno; browserwasm</PackageTags>
+    <Description>Halves the linear memory that the Mono WebAssembly runtime's managed heap takes: its 16 KB GC blocks are carved out of larger slabs instead of each costing about twice its size (dotnet/runtime#136152). For .NET 10 and 11 apps on Mono.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- NuGet only imports build files named after the package. -->
+    <None Update="build\$(PackageId).targets" Pack="true" PackagePath="build\$(PackageId).targets" />
+    <None Update="buildTransitive\$(PackageId).targets" Pack="true" PackagePath="buildTransitive\$(PackageId).targets" />
+    <None Remove="native\**" />
+    <!-- NuGet adds each file's folder under native (checked\) to the path. -->
+    <None Include="native\**\*.c" Pack="true" PackagePath="native" />
+  </ItemGroup>
+
+  <Target Name="_CheckBuildFileNames" BeforeTargets="GenerateNuspec">
+    <Error Condition="!Exists('build\$(PackageId).targets') or !Exists('buildTransitive\$(PackageId).targets')"
+           Text="The build files must be named after the package ID: build\$(PackageId).targets and buildTransitive\$(PackageId).targets." />
+  </Target>
+</Project>

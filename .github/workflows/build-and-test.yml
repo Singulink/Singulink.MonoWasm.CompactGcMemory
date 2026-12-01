@@ -1,0 +1,81 @@
+name: build and test
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+# Auto-cancel any old in-progress runs for the same PR, but not for non-PR runs
+concurrency:
+  group: ${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  # The package's build files and mock apps, as its users build on Windows, Linux and macOS. Without a WebAssembly workload, the allocator's native
+  # tests and the real apps' tests are inconclusive: the webassembly job runs them.
+  build-and-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+        configuration: [Debug, Release]
+        include:
+        - os: windows-latest
+          platform: windows-x64
+        - os: ubuntu-latest
+          platform: linux-x64
+        - os: macos-latest
+          platform: macos-arm64
+
+    runs-on: ${{ matrix.os }}
+    name: ${{ matrix.platform }}-${{ matrix.configuration == 'Debug' && 'debug' || 'release' }}
+    timeout-minutes: 30
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v6
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v5
+      with:
+        dotnet-version: 10.0.x
+    - name: Clean
+      run: dotnet clean Singulink.MonoWasm.CompactGcMemory.slnx --configuration ${{ matrix.configuration }}
+    - name: Install dependencies
+      run: dotnet restore Singulink.MonoWasm.CompactGcMemory.slnx
+    - name: Build
+      run: dotnet build Singulink.MonoWasm.CompactGcMemory.slnx --configuration ${{ matrix.configuration }} --no-restore
+    - name: Test
+      run: dotnet test Singulink.MonoWasm.CompactGcMemory.slnx --configuration ${{ matrix.configuration }} --no-build --verbosity normal
+
+  # The allocator compiled with the Emscripten of each WebAssembly workload (model-checked stress tests, guards), and real .NET 10 and .NET 11
+  # WebAssembly apps with the package, interpreted and AOT-compiled, run under Node. The repository builds with the .NET 10 SDK (global.json); the
+  # apps build with the newest SDK, the .NET 11 one, whose wasm-tools and wasm-tools-net10 workloads build both.
+  webassembly:
+    runs-on: ubuntu-latest
+    name: webassembly-linux-x64
+    timeout-minutes: 120
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v6
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v5
+      with:
+        dotnet-version: |
+          10.0.x
+          11.0.x
+    - name: Setup Node
+      uses: actions/setup-node@v5
+      with:
+        node-version: 24
+    - name: Install the WebAssembly workloads
+      working-directory: ${{ runner.temp }}
+      run: dotnet workload install wasm-tools wasm-tools-net10
+    - name: Build
+      run: dotnet build Singulink.MonoWasm.CompactGcMemory.slnx --configuration Release
+    - name: Test
+      run: dotnet test Singulink.MonoWasm.CompactGcMemory.slnx --configuration Release --no-build --verbosity normal

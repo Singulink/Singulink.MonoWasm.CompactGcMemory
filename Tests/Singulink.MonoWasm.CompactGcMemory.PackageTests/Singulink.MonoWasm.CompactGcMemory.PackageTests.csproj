@@ -1,0 +1,33 @@
+﻿<Project Sdk="MSTest.Sdk/4.5.2">
+
+  <!--
+    Builds projects with the package built from this repository: mock apps that import its build files from the extracted package and stand in for
+    the .NET SDK's runtime pack resolution and the WebAssembly SDK, and real WebAssembly apps that restore it from a local feed and run under Node.
+    The real apps need the .NET WebAssembly workloads of the dotnet on PATH; their tests are inconclusive without them.
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Shouldly" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Building it creates the package (GeneratePackageOnBuild). -->
+    <ProjectReference Include="..\..\Source\Singulink.MonoWasm.CompactGcMemory\Singulink.MonoWasm.CompactGcMemory.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyMetadata Include="PackageDirectory" Value="$(MSBuildThisFileDirectory)..\..\Source\Singulink.MonoWasm.CompactGcMemory\bin\$(Configuration)\" />
+    <AssemblyMetadata Include="TestAppDirectory" Value="$(MSBuildThisFileDirectory)TestApp\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The real apps' sources, which the tests copy: they aren't part of this project. -->
+    <Compile Remove="TestApp\**" />
+    <None Remove="TestApp\**" />
+  </ItemGroup>
+
+</Project>

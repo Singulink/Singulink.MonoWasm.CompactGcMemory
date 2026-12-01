@@ -1,0 +1,111 @@
+<Project>
+  <!--
+    Singulink.MonoWasm.CompactGcMemory: a page allocator for the managed heap of Mono WebAssembly apps (dotnet/runtime#136152).
+    See README.md in the package, or https://github.com/Singulink/Singulink.MonoWasm.CompactGcMemory.
+
+    NuGet imports this file for every target framework of every project that references the package, directly or through other packages and
+    projects. It does nothing unless the project is a WebAssembly app of the .NET WebAssembly SDK (Microsoft.NET.Sdk.WebAssembly, which Blazor's and
+    Uno.Sdk's apps use too) on the Mono runtime. There, once the runtime pack is resolved, _MonoWasmCompactGcMemoryApply adds the allocator's C source
+    to the app's native link (NativeFileReference), which the SDK compiles with the app's own Emscripten, and redirects the runtime's mono_valloc,
+    mono_valloc_aligned and mono_vfree to it (EmccExtraLDFlags, -Wl,-\-wrap). In a WebAssembly app where it can't apply, it says why, once, and the
+    build continues as without the package.
+
+    Properties:
+      MonoWasmCompactGcMemory          false turns the package off (default true).
+      MonoWasmCompactGcMemoryChecked   true links the checked allocator, which aborts the app on the first inconsistency (default false).
+
+    It applies to the runtime packs that were checked (MAINTAINING.md, "Runtime Updates"): 10.0.* and 11.0.*.
+  -->
+  <!--
+    NuGet imports this file once per project, at one version, whether the package is referenced directly, transitively or both. A second import
+    can only come from a hand-written Import (or a copy of this file in another package). Then the first one sets the defaults and the paths of
+    the allocator's files (a second one would take the first one's default of MonoWasmCompactGcMemory for the app's own setting), the decision is
+    made once, and a copy from another file is named in a warning (CGMEM001).
+  -->
+  <PropertyGroup Condition="'$(_MonoWasmCompactGcMemoryImported)' == 'true' and '$(_MonoWasmCompactGcMemoryFile)' != '$(MSBuildThisFileFullPath)'">
+    <_MonoWasmCompactGcMemoryOtherFiles>$(_MonoWasmCompactGcMemoryOtherFiles);$(MSBuildThisFileFullPath)</_MonoWasmCompactGcMemoryOtherFiles>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(_MonoWasmCompactGcMemoryImported)' != 'true'">
+    <_MonoWasmCompactGcMemoryImported>true</_MonoWasmCompactGcMemoryImported>
+    <_MonoWasmCompactGcMemoryFile>$(MSBuildThisFileFullPath)</_MonoWasmCompactGcMemoryFile>
+    <!-- The allocator's files next to the first import: MSBuild runs the last definition of the target below, which may be another copy's. -->
+    <_MonoWasmCompactGcMemoryNormalSource>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\native\singulink_compact_gc_memory.c'))</_MonoWasmCompactGcMemoryNormalSource>
+    <_MonoWasmCompactGcMemoryCheckedSource>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\native\checked\singulink_compact_gc_memory.c'))</_MonoWasmCompactGcMemoryCheckedSource>
+
+    <!-- Whether the app set MonoWasmCompactGcMemory itself: true applies the package where it isn't on by default (threads on .NET 11). -->
+    <_MonoWasmCompactGcMemorySetByApp Condition="'$(MonoWasmCompactGcMemory)' != ''">$(MonoWasmCompactGcMemory)</_MonoWasmCompactGcMemorySetByApp>
+    <MonoWasmCompactGcMemory Condition="'$(MonoWasmCompactGcMemory)' == ''">true</MonoWasmCompactGcMemory>
+    <MonoWasmCompactGcMemoryChecked Condition="'$(MonoWasmCompactGcMemoryChecked)' == ''">false</MonoWasmCompactGcMemoryChecked>
+
+    <!-- Apps of the .NET WebAssembly SDK target the browser-wasm runtime identifier (Uno.Sdk's net10.0-browserwasm projects too). -->
+    <_MonoWasmCompactGcMemoryApp Condition="'$(RuntimeIdentifier)' == 'browser-wasm' and ('$(UsingMicrosoftNETSdkWebAssembly)' == 'true' or '$(UsingMicrosoftNETSdkBlazorWebAssembly)' == 'true')">true</_MonoWasmCompactGcMemoryApp>
+  </PropertyGroup>
+
+  <!--
+    Runs after the .NET SDK resolved the runtime pack, which happens in every build, before the WebAssembly SDK decides whether to relink
+    (_SetWasmBuildNativeDefaults, where a NativeFileReference turns WasmBuildNative on) and reads the native files and flags of the link. Without the
+    wasm-tools workload, the WebAssembly SDK's native targets aren't imported at all, so this can't hook those.
+  -->
+  <Target Name="_MonoWasmCompactGcMemoryApply"
+          AfterTargets="ResolveFrameworkReferences"
+          Condition="'$(_MonoWasmCompactGcMemoryApp)' == 'true' and '$(_MonoWasmCompactGcMemoryDecided)' != 'true'">
+    <ItemGroup>
+      <_MonoWasmCompactGcMemoryMonoPack Include="@(ResolvedRuntimePack)"
+                                        Condition="$([System.String]::Copy('%(ResolvedRuntimePack.NuGetPackageId)').StartsWith('Microsoft.NETCore.App.Runtime.Mono.')) and $([System.String]::Copy('%(ResolvedRuntimePack.NuGetPackageId)').EndsWith('browser-wasm'))" />
+    </ItemGroup>
+
+    <PropertyGroup>
+      <_MonoWasmCompactGcMemoryDecided>true</_MonoWasmCompactGcMemoryDecided>
+      <_MonoWasmCompactGcMemoryRuntimePack>@(_MonoWasmCompactGcMemoryMonoPack->'%(NuGetPackageId) %(NuGetPackageVersion)')</_MonoWasmCompactGcMemoryRuntimePack>
+      <_MonoWasmCompactGcMemoryRuntimeVersion>@(_MonoWasmCompactGcMemoryMonoPack->'%(NuGetPackageVersion)')</_MonoWasmCompactGcMemoryRuntimeVersion>
+
+      <!-- Why the package doesn't apply, if it doesn't: the first reason that holds. -->
+      <_MonoWasmCompactGcMemoryReason Condition="'$(MonoWasmCompactGcMemory)' != 'true'">MonoWasmCompactGcMemory is '$(MonoWasmCompactGcMemory)'</_MonoWasmCompactGcMemoryReason>
+      <_MonoWasmCompactGcMemoryReason Condition="'$(_MonoWasmCompactGcMemoryReason)' == '' and '$(UseMonoRuntime)' == 'false'">the app runs on CoreCLR (UseMonoRuntime is false), which allocates its heap differently</_MonoWasmCompactGcMemoryReason>
+      <_MonoWasmCompactGcMemoryReason Condition="'$(_MonoWasmCompactGcMemoryReason)' == '' and '$(_MonoWasmCompactGcMemoryRuntimeVersion)' == ''">the app has no Mono WebAssembly runtime pack</_MonoWasmCompactGcMemoryReason>
+      <_MonoWasmCompactGcMemoryReason Condition="'$(_MonoWasmCompactGcMemoryReason)' == '' and !$(_MonoWasmCompactGcMemoryRuntimeVersion.StartsWith('10.0.')) and !$(_MonoWasmCompactGcMemoryRuntimeVersion.StartsWith('11.0.'))">this version of the package was only checked with the runtime packs 10.0.* and 11.0.*, and the app has $(_MonoWasmCompactGcMemoryRuntimePack)</_MonoWasmCompactGcMemoryReason>
+      <!--
+        Threads on .NET 11: the runtime's own threaded runs failed in the package's tests, without the package too (a GC assertion, timers that
+        never fire), so no run could show that the package works there. The app can still choose it (README, "Threads").
+      -->
+      <_MonoWasmCompactGcMemoryReason Condition="'$(_MonoWasmCompactGcMemoryReason)' == '' and '$(WasmEnableThreads)' == 'true' and $(_MonoWasmCompactGcMemoryRuntimeVersion.StartsWith('11.0.')) and '$(_MonoWasmCompactGcMemorySetByApp)' != 'true'">it isn't on by default with threads on .NET 11 (WasmEnableThreads), where it couldn't be proven: the runtime's own threaded runs fail there without the package too. Set MonoWasmCompactGcMemory to true to apply it anyway</_MonoWasmCompactGcMemoryReason>
+      <_MonoWasmCompactGcMemoryReason Condition="'$(_MonoWasmCompactGcMemoryReason)' == '' and '$(WasmNativeWorkload)' != 'true'">the WebAssembly build tools aren't installed, so the app's native code isn't linked again (install them with 'dotnet workload install wasm-tools', or wasm-tools-net10 for .NET 10 apps with a .NET 11 SDK)</_MonoWasmCompactGcMemoryReason>
+      <_MonoWasmCompactGcMemoryReason Condition="'$(_MonoWasmCompactGcMemoryReason)' == '' and '$(WasmBuildNative)' == 'false'">WasmBuildNative is false, so the app's native code isn't linked again</_MonoWasmCompactGcMemoryReason>
+
+      <_MonoWasmCompactGcMemorySource>$(_MonoWasmCompactGcMemoryNormalSource)</_MonoWasmCompactGcMemorySource>
+      <_MonoWasmCompactGcMemorySource Condition="'$(MonoWasmCompactGcMemoryChecked)' == 'true'">$(_MonoWasmCompactGcMemoryCheckedSource)</_MonoWasmCompactGcMemorySource>
+      <_MonoWasmCompactGcMemoryCheckedText Condition="'$(MonoWasmCompactGcMemoryChecked)' == 'true'">, checked mode</_MonoWasmCompactGcMemoryCheckedText>
+    </PropertyGroup>
+
+    <Warning Code="CGMEM001" Condition="'$(_MonoWasmCompactGcMemoryOtherFiles)' != '' and '$(WasmBuildingForNestedPublish)' != 'true'"
+             Text="Singulink.MonoWasm.CompactGcMemory: the project imports its build file more than once, from different files. The first one's settings and allocator are used ($(_MonoWasmCompactGcMemoryFile)), not the others' ($(_MonoWasmCompactGcMemoryOtherFiles.Substring(1))). Remove the hand-written Import, or the other package that carries a copy of the file." />
+
+    <!-- A publish runs the decision again in the SDK's nested build (WasmBuildingForNestedPublish): only the outer one says it, once. -->
+    <PropertyGroup>
+      <_MonoWasmCompactGcMemoryImportance>high</_MonoWasmCompactGcMemoryImportance>
+      <_MonoWasmCompactGcMemoryImportance Condition="'$(WasmBuildingForNestedPublish)' == 'true'">low</_MonoWasmCompactGcMemoryImportance>
+      <_MonoWasmCompactGcMemoryAppliedImportance>normal</_MonoWasmCompactGcMemoryAppliedImportance>
+      <_MonoWasmCompactGcMemoryAppliedImportance Condition="'$(WasmBuildingForNestedPublish)' == 'true'">low</_MonoWasmCompactGcMemoryAppliedImportance>
+    </PropertyGroup>
+
+    <Message Importance="$(_MonoWasmCompactGcMemoryImportance)" Condition="'$(_MonoWasmCompactGcMemoryReason)' != ''"
+             Text="Singulink.MonoWasm.CompactGcMemory: not applied: $(_MonoWasmCompactGcMemoryReason)." />
+
+    <Message Importance="$(_MonoWasmCompactGcMemoryAppliedImportance)" Condition="'$(_MonoWasmCompactGcMemoryReason)' == ''"
+             Text="Singulink.MonoWasm.CompactGcMemory: applied ($(_MonoWasmCompactGcMemoryRuntimePack)$(_MonoWasmCompactGcMemoryCheckedText))." />
+
+    <ItemGroup Condition="'$(_MonoWasmCompactGcMemoryReason)' == ''">
+      <NativeFileReference Include="$(_MonoWasmCompactGcMemorySource)" />
+    </ItemGroup>
+
+    <PropertyGroup Condition="'$(_MonoWasmCompactGcMemoryReason)' == ''">
+      <_MonoWasmCompactGcMemoryApplied>true</_MonoWasmCompactGcMemoryApplied>
+      <!--
+        The allocator's file exports its wrappers, which keeps them in the link: if a runtime no longer defines one of the wrapped functions, the
+        link fails on its undefined __real_ symbol (MAINTAINING.md, "Runtime Updates").
+      -->
+      <EmccExtraLDFlags>$(EmccExtraLDFlags) -Wl,--wrap=mono_valloc -Wl,--wrap=mono_valloc_aligned -Wl,--wrap=mono_vfree</EmccExtraLDFlags>
+    </PropertyGroup>
+  </Target>
+</Project>

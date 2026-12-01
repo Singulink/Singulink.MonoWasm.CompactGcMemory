@@ -1,0 +1,4 @@
+<Project>
+  <!-- Projects that reference the package directly: the same as projects that get it from a dependency. -->
+  <Import Project="..\buildTransitive\Singulink.MonoWasm.CompactGcMemory.targets" />
+</Project>

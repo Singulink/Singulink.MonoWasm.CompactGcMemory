@@ -1,0 +1,21 @@
+<Project Sdk="MSTest.Sdk/4.5.2">
+
+  <!--
+    Compiles the allocator's C source with the test programs in Native\, with each Emscripten that the .NET WebAssembly workloads of the dotnet on
+    PATH have installed, and runs them under Node. The tests are inconclusive where no WebAssembly workload is installed.
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Shouldly" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyMetadata Include="AllocatorDirectory" Value="$(MSBuildThisFileDirectory)..\..\Source\Singulink.MonoWasm.CompactGcMemory\native\" />
+    <AssemblyMetadata Include="TestProgramDirectory" Value="$(MSBuildThisFileDirectory)Native\" />
+  </ItemGroup>
+
+</Project>
