@@ -52,10 +52,15 @@ internal static class NodeRunner
     }
 
     /// <summary>
-    /// Gets an installed .NET 10 SDK whose feature band has no WebAssembly workload, or <see langword="null"/>: the SDK that builds an app as on a
-    /// machine without the workload.
+    /// Pins the app to an installed .NET 10 SDK that can't build the native code of WebAssembly apps, and returns its version, or returns <see
+    /// langword="null"/>: the SDK that builds the app as on a machine without the WebAssembly build tools.
     /// </summary>
-    public static string? SdkWithoutWorkload()
+    /// <remarks>
+    /// The SDK's own view decides (<c>WasmNativeWorkload</c>, evaluated for the app), not <c>dotnet workload list</c>: an SDK whose feature band
+    /// has no workload installed still builds native code when another SDK installed the WebAssembly packs that its manifests ask for into the
+    /// same .NET folder, as a .NET 11 SDK's wasm-tools-net10 does for a .NET 10.0.1xx SDK.
+    /// </remarks>
+    public static string? PinSdkWithoutWorkload(RealApp app)
     {
         foreach (string line in LazySdks.Value.Split('\n'))
         {
@@ -64,12 +69,11 @@ internal static class NodeRunner
             if (!version.StartsWith("10.0.", StringComparison.Ordinal))
                 continue;
 
-            string directory = Path.Combine(TestEnvironment.RootDirectory, "sdk-" + version);
-            Directory.CreateDirectory(directory);
-            File.WriteAllText(Path.Combine(directory, "global.json"), $$"""{ "sdk": { "version": "{{version}}", "rollForward": "disable" } }""");
-            var (exitCode, output) = BuildRunner.Run("dotnet", directory, ["workload", "list"]);
+            app.PinSdk(version);
+            var (exitCode, output) = BuildRunner.Run("dotnet", app.RootDirectory,
+                ["msbuild", app.AppProject, "-getProperty:WasmNativeWorkload", "-p:AppTfm=net10.0", $"-p:PackageUnderTestVersion={TestEnvironment.PackageVersion}"]);
 
-            if (exitCode == 0 && !output.Contains("wasm-tools", StringComparison.Ordinal))
+            if (exitCode == 0 && !output.Split('\n').Any(l => l.Trim() == "true"))
                 return version;
         }
 

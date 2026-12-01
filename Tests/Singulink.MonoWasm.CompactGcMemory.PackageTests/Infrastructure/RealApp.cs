@@ -38,6 +38,7 @@ internal sealed partial class RealApp : IDisposable
         var (exitCode, output) = BuildRunner.Run("dotnet", RootDirectory,
         [
             "publish", AppProject, "-c", "Release", "-o", PublishDirectory, "-nologo", "-v:n", "-clp:NoSummary", "-tl:off", "-nr:false",
+            "-bl:" + Path.Combine(RootDirectory, "publish.binlog"),
             $"-p:AppTfm={targetFramework}", $"-p:PackageUnderTestVersion={TestEnvironment.PackageVersion}", .. properties.Select(p => "-p:" + p),
         ]);
 
@@ -82,7 +83,11 @@ internal sealed partial class RealApp : IDisposable
         return (exitCode, output, lines);
     }
 
-    public void Dispose() => TestEnvironment.TryDeleteDirectory(RootDirectory);
+    public void Dispose()
+    {
+        if (!TestEnvironment.KeepTestFiles)
+            TestEnvironment.TryDeleteDirectory(RootDirectory);
+    }
 
     private static void CopyDirectory(string source, string destination)
     {

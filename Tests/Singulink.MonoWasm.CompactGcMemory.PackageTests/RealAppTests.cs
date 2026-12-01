@@ -93,16 +93,13 @@ public class RealAppTests
         if (NodeRunner.Node == null)
             Assert.Inconclusive("Node isn't on the PATH.");
 
-        string? sdk = NodeRunner.SdkWithoutWorkload();
-
-        if (sdk == null)
-            Assert.Inconclusive("No installed .NET 10 SDK is without a WebAssembly workload.");
-
         using var app = new RealApp("no workload");
-        app.PinSdk(sdk);
+
+        if (NodeRunner.PinSdkWithoutWorkload(app) == null)
+            Assert.Inconclusive("Every installed .NET 10 SDK can build the native code of WebAssembly apps (WasmNativeWorkload).");
 
         var build = app.Publish("net10.0").ShouldSucceed();
-        build.NotAppliedLines.Single().ShouldStartWith(
+        build.NotAppliedLines.ShouldHaveSingleItem(build.Output).ShouldStartWith(
             $"{TestEnvironment.PackageId}: not applied: the WebAssembly build tools aren't installed", customMessage: build.Output);
 
         var (exitCode, output, lines) = app.Run();
@@ -120,7 +117,7 @@ public class RealAppTests
         // .NET 9 apps have the runtime pack 9.0.*: without its workload, they build with the runtime pack as it is.
         using var app = new RealApp("net9");
         var build = app.Publish("net9.0").ShouldSucceed();
-        build.NotAppliedLines.Single().ShouldStartWith(
+        build.NotAppliedLines.ShouldHaveSingleItem(build.Output).ShouldStartWith(
             $"{TestEnvironment.PackageId}: not applied: this version of the package applies to the runtime packs 10.0.* and 11.0.*, and the app has Microsoft.NETCore.App.Runtime.Mono.browser-wasm 9.0.",
             customMessage: build.Output);
 

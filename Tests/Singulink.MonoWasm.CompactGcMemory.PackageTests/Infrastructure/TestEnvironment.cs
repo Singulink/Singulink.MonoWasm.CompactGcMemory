@@ -20,7 +20,10 @@ public static class TestEnvironment
     /// </summary>
     public const string PackageId = "Singulink.MonoWasm.CompactGcMemory";
 
-    private static readonly string BaseDirectory = Path.Combine(Path.GetTempPath(), "Singulink.MonoWasm.CompactGcMemory.PackageTests");
+    // The real path: on macOS, the temporary folder (/var/folders/...) is behind a symbolic link (/var -> /private/var). A build started there gets
+    // the real path as its working directory, so relative project references resolve to /private/var/... while the app's own path stays
+    // /var/...; NuGet's restore then doesn't match the library project to the app's reference, and the library's packages don't reach the app.
+    private static readonly string BaseDirectory = Path.Combine(GetRealPath(Path.GetTempPath()), "Singulink.MonoWasm.CompactGcMemory.PackageTests");
 
     private static string? _rootDirectory;
 
@@ -69,6 +72,11 @@ public static class TestEnvironment
     /// Gets the mock SDK, which the mock apps import.
     /// </summary>
     public static string MockSdkFile => Path.Combine(RootDirectory, "MockSdk.targets");
+
+    /// <summary>
+    /// Gets a value indicating whether the test projects are kept after the run (<c>CGM_KEEP_TEST_FILES=1</c>), to look at their build logs.
+    /// </summary>
+    public static bool KeepTestFiles => Environment.GetEnvironmentVariable("CGM_KEEP_TEST_FILES") == "1";
 
     [AssemblyInitialize]
     public static void Initialize(TestContext context)
@@ -137,7 +145,7 @@ public static class TestEnvironment
     [AssemblyCleanup]
     public static void Cleanup()
     {
-        if (_rootDirectory != null && Environment.GetEnvironmentVariable("CGM_KEEP_TEST_FILES") != "1")
+        if (_rootDirectory != null && !KeepTestFiles)
             TryDeleteDirectory(_rootDirectory);
     }
 
@@ -157,6 +165,25 @@ public static class TestEnvironment
                 Thread.Sleep(500);
             }
         }
+    }
+
+    /// <summary>
+    /// Returns the path with every symbolic link in it resolved.
+    /// </summary>
+    private static string GetRealPath(string path)
+    {
+        string full = Path.GetFullPath(path);
+        string root = Path.GetPathRoot(full)!;
+        string result = root;
+
+        foreach (string part in full[root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        {
+            string next = Path.Combine(result, part);
+            var info = new DirectoryInfo(next);
+            result = info.Exists && info.LinkTarget != null ? Path.GetFullPath(info.LinkTarget, result) : next;
+        }
+
+        return result;
     }
 
     private static string GetMetadata(string key) =>
