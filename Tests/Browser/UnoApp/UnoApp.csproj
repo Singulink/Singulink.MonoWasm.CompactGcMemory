@@ -1,0 +1,17 @@
+<Project Sdk="Uno.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>$(AppTfm)-browserwasm</TargetFrameworks>
+    <OutputType>Exe</OutputType>
+    <UnoSingleProject>true</UnoSingleProject>
+    <ApplicationTitle>UnoApp</ApplicationTitle>
+    <ApplicationId>com.singulink.compactgcmemory.unoapp</ApplicationId>
+    <UnoFeatures>SkiaRenderer</UnoFeatures>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Singulink.MonoWasm.CompactGcMemory" Version="$(PackageUnderTestVersion)" />
+    <Compile Include="..\Shared\Workload.cs" Link="Workload.cs" />
+  </ItemGroup>
+</Project>

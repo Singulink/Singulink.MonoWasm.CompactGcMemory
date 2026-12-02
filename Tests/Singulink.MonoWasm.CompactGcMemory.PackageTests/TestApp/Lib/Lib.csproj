@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>$(AppTfm)</TargetFramework>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(PatchedPackageDirectory)' == ''">
+    <PackageReference Include="Singulink.MonoWasm.CompactGcMemory" Version="$(PackageUnderTestVersion)" />
+  </ItemGroup>
+</Project>

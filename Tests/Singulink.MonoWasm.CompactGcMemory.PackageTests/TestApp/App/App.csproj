@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+  <!-- A WebAssembly app that gets the package only through Lib, run under Node by the package tests (RealAppTests). -->
+  <PropertyGroup>
+    <TargetFramework>$(AppTfm)</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- InvariantGlobalization makes the SDK relink, so a test of WasmBuildNative=false turns it off. -->
+    <InvariantGlobalization Condition="'$(InvariantGlobalization)' == ''">true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Lib\Lib.csproj" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(WithOtherPackage)' == 'true'">
+    <PackageReference Include="TestPackage.OtherNative" Version="1.0.0" />
+  </ItemGroup>
+
+  <!-- A copy of the package's build files and assembly, changed by a test, imported as NuGet would. -->
+  <ItemGroup Condition="'$(PatchedPackageDirectory)' != ''">
+    <Reference Include="$(PatchedPackageDirectory)lib\netstandard2.0\Singulink.MonoWasm.CompactGcMemory.dll" />
+  </ItemGroup>
+  <Import Project="$(PatchedPackageDirectory)buildTransitive\Singulink.MonoWasm.CompactGcMemory.targets" Condition="'$(PatchedPackageDirectory)' != ''" />
+</Project>

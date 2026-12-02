@@ -1,0 +1,9 @@
+<Project>
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'browser-wasm'">
+    <NativeFileReference Include="$(MSBuildThisFileDirectory)..\native\other_native.c" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'browser-wasm'">
+    <WasmBuildNative Condition="'$(WasmBuildNative)' == ''">true</WasmBuildNative>
+    <EmccExtraLDFlags>$(EmccExtraLDFlags) -Wl,--export=other_native_answer</EmccExtraLDFlags>
+  </PropertyGroup>
+</Project>

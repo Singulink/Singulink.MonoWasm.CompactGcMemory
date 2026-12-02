@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Not a WebAssembly app: the package must leave it alone. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Singulink.MonoWasm.CompactGcMemory" Version="$(PackageUnderTestVersion)" />
+  </ItemGroup>
+</Project>

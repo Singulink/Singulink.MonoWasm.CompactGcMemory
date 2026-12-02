@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Another package that adds a native file and a linker flag to WebAssembly apps, as SkiaSharp's WebAssembly package does. -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <NoWarn>$(NoWarn);NU5128</NoWarn>
+    <Version>1.0.0</Version>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Remove="buildTransitive\**;native\**" />
+    <None Include="buildTransitive\TestPackage.OtherNative.targets" Pack="true" PackagePath="buildTransitive" />
+    <None Include="native\other_native.c" Pack="true" PackagePath="native" />
+  </ItemGroup>
+</Project>

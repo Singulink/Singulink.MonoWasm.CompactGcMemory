@@ -1,0 +1,124 @@
+name: build and test
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+# Auto-cancel any old in-progress runs for the same PR, but not for non-PR runs
+concurrency:
+  group: ${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  # The package's build files and mock apps, as its users build on Windows, Linux and macOS. Without a WebAssembly workload, the allocator's native
+  # tests and the real apps' tests are inconclusive (skipped): the webassembly job runs them. --ignore-exit-code 8 keeps a test module whose tests
+  # were all skipped from failing the job ("zero tests ran"), in case a test platform version counts skipped tests that way.
+  build-and-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+        configuration: [Debug, Release]
+        include:
+        - os: windows-latest
+          platform: windows-x64
+        - os: ubuntu-latest
+          platform: linux-x64
+        - os: macos-latest
+          platform: macos-arm64
+
+    runs-on: ${{ matrix.os }}
+    name: ${{ matrix.platform }}-${{ matrix.configuration == 'Debug' && 'debug' || 'release' }}
+    timeout-minutes: 30
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v6
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v5
+      with:
+        dotnet-version: 10.0.x
+    - name: Clean
+      run: dotnet clean Singulink.MonoWasm.CompactGcMemory.slnx --configuration ${{ matrix.configuration }}
+    - name: Install dependencies
+      run: dotnet restore Singulink.MonoWasm.CompactGcMemory.slnx
+    - name: Build
+      run: dotnet build Singulink.MonoWasm.CompactGcMemory.slnx --configuration ${{ matrix.configuration }} --no-restore
+    - name: Test
+      env:
+        CGM_KEEP_TEST_FILES: '1'
+      run: dotnet test Singulink.MonoWasm.CompactGcMemory.slnx --configuration ${{ matrix.configuration }} --no-build --verbosity normal --ignore-exit-code 8
+    # On a failure, the real test apps' build logs and restore files (kept by CGM_KEEP_TEST_FILES), for a look at what their builds did.
+    - name: Find the test apps
+      if: failure()
+      shell: bash
+      run: echo "CGM_TEST_FILES=${TMPDIR:-${TEMP:-/tmp}}" >> "$GITHUB_ENV"
+    - name: Upload the test apps' build logs
+      if: failure()
+      uses: actions/upload-artifact@v4
+      with:
+        name: test-app-logs-${{ github.job }}-${{ strategy.job-index }}
+        path: |
+          ${{ env.CGM_TEST_FILES }}/Singulink.MonoWasm.CompactGcMemory.PackageTests/**/*.binlog
+          ${{ env.CGM_TEST_FILES }}/Singulink.MonoWasm.CompactGcMemory.PackageTests/**/project.assets.json
+          ${{ env.CGM_TEST_FILES }}/Singulink.MonoWasm.CompactGcMemory.PackageTests/**/global.json
+        if-no-files-found: ignore
+        retention-days: 14
+
+  # The allocator compiled with the Emscripten of each WebAssembly workload (model-checked stress tests, guards), and real .NET 10 and .NET 11
+  # WebAssembly apps with the package, interpreted and AOT-compiled, run under Node. The repository builds with the .NET 10 SDK (global.json); the
+  # apps build with the newest SDK, the .NET 11 one, whose wasm-tools and wasm-tools-net10 workloads build both.
+  webassembly:
+    runs-on: ubuntu-latest
+    name: webassembly-linux-x64
+    timeout-minutes: 120
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v6
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v5
+      with:
+        dotnet-version: |
+          10.0.x
+          11.0.x
+    - name: Setup Node
+      uses: actions/setup-node@v5
+      with:
+        node-version: 22
+    - name: Install the WebAssembly workloads
+      working-directory: ${{ runner.temp }}
+      run: dotnet workload install wasm-tools wasm-tools-net10
+    - name: Build
+      run: dotnet build Singulink.MonoWasm.CompactGcMemory.slnx --configuration Release
+    - name: Test
+      env:
+        CGM_KEEP_TEST_FILES: '1'
+      run: dotnet test Singulink.MonoWasm.CompactGcMemory.slnx --configuration Release --no-build --verbosity normal --report-trx --results-directory TestResults
+    # On a failure, the real test apps' build logs and restore files (kept by CGM_KEEP_TEST_FILES), for a look at what their builds did.
+    - name: Find the test apps
+      if: failure()
+      shell: bash
+      run: echo "CGM_TEST_FILES=${TMPDIR:-${TEMP:-/tmp}}" >> "$GITHUB_ENV"
+    - name: Upload the test apps' build logs
+      if: failure()
+      uses: actions/upload-artifact@v4
+      with:
+        name: test-app-logs-${{ github.job }}-${{ strategy.job-index }}
+        path: |
+          ${{ env.CGM_TEST_FILES }}/Singulink.MonoWasm.CompactGcMemory.PackageTests/**/*.binlog
+          ${{ env.CGM_TEST_FILES }}/Singulink.MonoWasm.CompactGcMemory.PackageTests/**/project.assets.json
+          ${{ env.CGM_TEST_FILES }}/Singulink.MonoWasm.CompactGcMemory.PackageTests/**/global.json
+        if-no-files-found: ignore
+        retention-days: 14
+    # Here every test must run: a skipped (inconclusive) test means that a workload, Emscripten or Node wasn't found. The one exception is the test
+    # of an app built without the WebAssembly build tools, which needs a .NET 10 SDK that can't build native code: the workloads installed here
+    # can give every .NET 10 SDK that ability. It runs in the build-and-test jobs, which have no workload.
+    - name: Check that no test was skipped
+      shell: pwsh
+      run: ./eng/check-test-results.ps1 -AllowSkipped WithoutTheWorkloadTheAppBuildsAndRunsAsWithoutThePackage
